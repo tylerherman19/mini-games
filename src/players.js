@@ -32,26 +32,15 @@ export function ball(c, x, y, type = 'football', scale = 1, angle = 0) {
   c.rotate(angle)
   c.scale(scale, scale)
   const r = (...a) => rect(c, ...a)
-  if (type === 'football') {
-    block(c, -6, -4, 12, 8, ink, 2)
-    r(-7, -1, 14, 2, ink)
-    block(c, -5, -3, 10, 6, '#8c381e', 2)
-    r(-6, -1, 12, 2, '#b35b2e')
-    r(-4, -2, 8, 2, '#d97738')
-    r(-4, -2, 1, 4, white)
-    r(3, -2, 1, 4, white)
-    r(-2, -2, 4, 1, white)
-    r(0, -3, 1, 3, white)
-  } else {
-    block(c, -5, -5, 11, 11, ink, 3)
-    block(c, -4, -4, 9, 9, '#e95a19', 2)
-    block(c, -4, -4, 8, 7, '#ff9c27', 2)
-    r(0, -4, 1, 9, '#6a2a19')
-    r(-4, 0, 9, 1, '#6a2a19')
-    for (const s of [-1, 1])
-      for (let j = -3; j <= 3; j++) r(s * (2 + round((j * j) / 7)), j, 1, 1, '#823322')
-    r(-2, -3, 2, 1, '#ffed91')
-  }
+  block(c, -6, -4, 12, 8, ink, 2)
+  r(-7, -1, 14, 2, ink)
+  block(c, -5, -3, 10, 6, '#8c381e', 2)
+  r(-6, -1, 12, 2, '#b35b2e')
+  r(-4, -2, 8, 2, '#d97738')
+  r(-4, -2, 1, 4, white)
+  r(3, -2, 1, 4, white)
+  r(-2, -2, 4, 1, white)
+  r(0, -3, 1, 3, white)
   c.restore()
 }
 const glyphs = [
@@ -94,14 +83,12 @@ export function player(
     face = 'right',
     pose = 'idle',
     phase = 0,
-    sport = 'football',
     ball: hasBall = false,
     extend = 1,
     skin = Number(num) % 4,
   } = {},
 ) {
-  const basket = sport === 'basketball',
-    side = face === 'right' || face === 'left',
+  const side = face === 'right' || face === 'left',
     back = face === 'back',
     floor = pose === 'down' || pose === 'dive',
     running = pose === 'run',
@@ -146,9 +133,9 @@ export function player(
       fy = -2 - round(Math.max(0, -d * stride) * 4)
     l(hip, -12 - bob, knee, ky, 6, ink)
     l(knee, ky, heel, fy, 5, ink)
-    l(hip, -12 - bob, knee, ky, 4, basket ? shadow : shade)
-    l(knee, ky, heel, fy, 3, basket ? flesh : dark)
-    l(hip, -12 - bob, knee, ky - 1, 3, basket ? flesh : white)
+    l(hip, -12 - bob, knee, ky, 4, shade)
+    l(knee, ky, heel, fy, 3, dark)
+    l(hip, -12 - bob, knee, ky - 1, 3, white)
     r(heel - 2, fy - 2, 4, 2, white)
     r(heel - 2, fy, 6, 3, ink)
     r(heel - 1, fy, 4, 1, team ? white : trim)
@@ -194,22 +181,13 @@ export function player(
     }
     l(sx, sy, ex, ey, 6, ink)
     l(ex, ey, hx, hy, 5, ink)
-    l(sx, sy, ex, ey, 4, basket ? flesh : main)
+    l(sx, sy, ex, ey, 4, main)
     l(ex, ey, hx, hy, 3, shadow)
     l(ex, ey, hx, hy, 2, flesh)
-    if (!basket) {
-      r(ex - 2, ey - 2, 4, 2, trim)
-      r(hx - 2, hy - 2, 4, 4, white)
-    }
-    if (hasBall && d === 1)
-      ball(
-        c,
-        hx + (side ? 3 : 1),
-        hy - 2,
-        basket ? 'basketball' : 'football',
-        1,
-        side ? -0.28 : 0.3,
-      )
+
+    r(ex - 2, ey - 2, 4, 2, trim)
+    r(hx - 2, hy - 2, 4, 4, white)
+    if (hasBall && d === 1) ball(c, hx + (side ? 3 : 1), hy - 2, 'football', 1, side ? -0.28 : 0.3)
   }
   if (side) arm(-1)
   const w = side ? 7 : 9
@@ -219,12 +197,8 @@ export function player(
   b(lean - w, -24, w * 2 + 1, 7, main, 2)
   r(-w + 2, -22, w * 2 - 4, 10, main)
   r(lean - w + 1, -24, w * 2 - 1, 2, light)
-  r(-w + 1, -12, w * 2 - 1, 2, basket ? trim : white)
+  r(-w + 1, -12, w * 2 - 1, 2, white)
   r(-w + 3, -11, 3, 1, dark)
-  if (basket) {
-    r(-w + 1, -11, w * 2 - 1, 4, main)
-    r(-w + 1, -9, w * 2 - 1, 2, dark)
-  }
   if (!side) arm(-1)
   arm(1)
   if (!side || (pose !== 'run' && !hasBall)) {
@@ -236,61 +210,45 @@ export function player(
     if (face === 'left') c.restore()
   }
   c.translate(lean, -31)
-  if (basket) {
-    b(-7, -7, 15, 16, ink, 3)
-    b(-6, -5, 13, 13, shadow, 2)
-    b(-5, -5, 12, 12, flesh, 2)
-    b(-7, -8, 15, 7, '#211b29', 2)
-    r(-6, -4, side ? 5 : 13, 3, '#211b29')
-    if (back) b(-7, -7, 15, 13, '#211b29', 3)
-    r(-5, -7, 7, 2, '#493548')
-    r(-7, -3, 15, 2, Number(num) % 2 ? white : main)
-    if (!back) {
-      r(side ? 4 : 3, 1, 2, 2, ink)
-      if (!side) r(-3, 1, 2, 2, ink)
-      r(side ? 4 : -1, 5, 3, 1, shadow)
+  b(-9, -8, 19, 17, ink, 4)
+  b(-8, -7, 17, 15, hshade, 3)
+  b(-8, -7, 17, 12, hmid, 3)
+  r(-5, -7, 11, 2, helmet)
+  r(-7, -5, 4, 2, helmet)
+  if (!side) {
+    r(-2, -7, 5, back ? 14 : 8, white)
+    r(-1, -7, 3, back ? 14 : 7, stripe)
+  } else {
+    r(3, -7, 3, 5, stripe)
+    r(6, -5, 2, 4, stripe)
+    r(-6, -2, 7, 2, main)
+    r(-5, 0, 5, 1, main)
+    r(-4, 1, 3, 1, main)
+    r(-3, 2, 2, 1, main)
+  }
+  if (!back) {
+    const bx = side ? 2 : -7,
+      wid = side ? 8 : 15
+    b(bx, -1, wid, 10, ink, 2)
+    r(bx + 1, 1, wid - 2, 5, flesh)
+    r(bx, 0, wid, 2, '#263552')
+    r(side ? 6 : 3, 1, 2, 2, ink)
+    if (!side) r(-4, 1, 2, 2, ink)
+    r(bx + 1, 4, wid - 2, 1, shadow)
+    const cage = side ? 0 : -8
+    r(cage, 4, side ? 12 : 17, 2, ink)
+    r(cage, 4, side ? 11 : 16, 1, shade)
+    r(cage + 1, 7, side ? 11 : 15, 2, ink)
+    r(cage + 1, 7, side ? 10 : 14, 1, white)
+    r(side ? 10 : 5, 4, 1, 4, white)
+    r(side ? 4 : -5, 4, 1, 4, white)
+    if (side) {
+      r(-2, 3, 4, 4, hmid)
+      r(-1, 4, 2, 2, ink)
     }
   } else {
-    b(-9, -8, 19, 17, ink, 4)
-    b(-8, -7, 17, 15, hshade, 3)
-    b(-8, -7, 17, 12, hmid, 3)
-    r(-5, -7, 11, 2, helmet)
-    r(-7, -5, 4, 2, helmet)
-    if (!side) {
-      r(-2, -7, 5, back ? 14 : 8, white)
-      r(-1, -7, 3, back ? 14 : 7, stripe)
-    } else {
-      r(3, -7, 3, 5, stripe)
-      r(6, -5, 2, 4, stripe)
-      r(-6, -2, 7, 2, main)
-      r(-5, 0, 5, 1, main)
-      r(-4, 1, 3, 1, main)
-      r(-3, 2, 2, 1, main)
-    }
-    if (!back) {
-      const bx = side ? 2 : -7,
-        wid = side ? 8 : 15
-      b(bx, -1, wid, 10, ink, 2)
-      r(bx + 1, 1, wid - 2, 5, flesh)
-      r(bx, 0, wid, 2, '#263552')
-      r(side ? 6 : 3, 1, 2, 2, ink)
-      if (!side) r(-4, 1, 2, 2, ink)
-      r(bx + 1, 4, wid - 2, 1, shadow)
-      const cage = side ? 0 : -8
-      r(cage, 4, side ? 12 : 17, 2, ink)
-      r(cage, 4, side ? 11 : 16, 1, shade)
-      r(cage + 1, 7, side ? 11 : 15, 2, ink)
-      r(cage + 1, 7, side ? 10 : 14, 1, white)
-      r(side ? 10 : 5, 4, 1, 4, white)
-      r(side ? 4 : -5, 4, 1, 4, white)
-      if (side) {
-        r(-2, 3, 4, 4, hmid)
-        r(-1, 4, 2, 2, ink)
-      }
-    } else {
-      r(-6, 5, 13, 2, hshade)
-      r(-3, 5, 7, 2, white)
-    }
+    r(-6, 5, 13, 2, hshade)
+    r(-3, 5, 7, 2, white)
   }
   c.restore()
 }

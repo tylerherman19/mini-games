@@ -1,0 +1,308 @@
+import { stadium, player, ball, label } from './stadium.js'
+import { screen, blend, ease, pathFor, START, GOAL, clamp } from './field.js'
+
+const lime = '#d0ff54',
+  dark = '#0c2030',
+  white = '#ffffef'
+function ring(c, x, y, rx, ry, color, w = 2) {
+  c.beginPath()
+  c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+  c.strokeStyle = color
+  c.lineWidth = w
+  c.stroke()
+}
+function line(c, coords, width, color, dashes = []) {
+  c.beginPath()
+  coords.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)))
+  c.setLineDash(dashes)
+  c.strokeStyle = color
+  c.lineWidth = width
+  c.stroke()
+  c.setLineDash([])
+}
+function triangle(c, x, y, color, size = 7, angle = 0) {
+  c.save()
+  c.translate(x, y)
+  c.rotate(angle)
+  c.beginPath()
+  c.moveTo(0, -size)
+  c.lineTo(size * 0.87, size * 0.5)
+  c.lineTo(-size * 0.87, size * 0.5)
+  c.closePath()
+  c.strokeStyle = dark
+  c.lineWidth = 3
+  c.stroke()
+  c.fillStyle = color
+  c.fill()
+  c.restore()
+}
+function route(c, points, editable) {
+  if (!points.length) return
+  const path = pathFor(points).map(screen)
+  const end = path.at(-1)
+  if (!editable) {
+    line(c, path, 3, '#f7ffebb0', [4, 7])
+    return
+  }
+  const sprint = points.at(-1).y < GOAL
+  if (sprint) {
+    line(c, path.slice(-2), 4.5, '#113328b8', [6, 7])
+    line(c, path.slice(-2), 2.5, white, [6, 7])
+    path.pop()
+  }
+  line(c, path, 7, dark)
+  line(c, path, 4, lime)
+  for (const p of points) {
+    const { x, y } = screen(p)
+    c.fillStyle = white
+    c.beginPath()
+    c.arc(x, y, 5.5, 0, Math.PI * 2)
+    c.fill()
+    c.lineWidth = 2
+    c.strokeStyle = dark
+    c.stroke()
+  }
+  triangle(c, end.x, end.y - 6, lime, 7)
+}
+function drawRunnerMark(c, p, t, still) {
+  const { x, y } = screen(p)
+  const off = still ? 17 : 15
+  ring(c, x, y + off, 19, 6, dark, 5)
+  ring(c, x, y + off, 19, 6, lime, 2.5)
+  if (still) triangle(c, x + 26, y + Math.sin(4 * t) * 2, lime, 7, -Math.PI / 2)
+}
+function defense(c, red, read) {
+  // Anchor the scouting overlay above the helmets. Separate labels when a stunt
+  // puts two defenders on the same shoulder.
+  let tags = []
+  red.forEach(({ meta: p, x, y }) => {
+    const h = screen({ x, y }),
+      w = p.role.length * 7 + 10
+    let ty = h.y - 32
+    while (tags.some((t) => Math.abs(t.x - h.x) < (w + t.w) / 2 + 1 && Math.abs(t.y - ty) < 15))
+      ty -= 15
+    tags.push({ x: h.x, y: ty, w })
+    line(
+      c,
+      [
+        { x: h.x, y: ty },
+        { x: h.x, y: h.y - 19 },
+      ],
+      1.5,
+      white,
+    )
+    c.fillStyle = p.kind === 'line' ? '#971c32' : dark
+    c.fillRect(Math.round(h.x - w / 2), Math.round(ty - 7), w, 14)
+    label(c, p.role.toUpperCase(), h.x, ty + 1, 7, white)
+    if (read && p.kind === 'line') {
+      const direction = screen(p.finish).x - h.x
+      const a = { x: h.x, y: h.y - 17 },
+        b = { x: h.x + Math.sign(direction) * clamp(Math.abs(direction), 10, 27), y: a.y }
+      line(c, [a, b], 4, dark)
+      line(c, [a, b], 2, '#ff9a79')
+      triangle(c, b.x, b.y, '#ff9a79', 4, Math.sign(direction) * Math.PI * 0.5)
+    }
+  })
+}
+function beforeRun(p, snap) {
+  const u = ease(snap)
+  const xy = blend(p.start, p.mesh, u)
+  return {
+    meta: p,
+    ...xy,
+    vx: (p.mesh.x - p.start.x) * u,
+    vy: (p.mesh.y - p.start.y) * u,
+    locked: snap > 0.67 && (p.kind === 'line' || (p.assignment != null && p.num >= 60)),
+  }
+}
+function sprite(c, body, t, snap, stop, hit, goal) {
+  const p = body.meta,
+    isHB = p.role === 'HB',
+    isQB = p.role === 'QB',
+    isLine = p.kind === 'line' || (p.team === 0 && p.num >= 60)
+  const ground = screen(body)
+  // Stagger the shoulder pads at contact so the defender is visible behind the blocker.
+  if (p.kind === 'line' && body.locked) ground.y -= 6
+  const v = Math.hypot(body.vx, body.vy)
+  const angle = Math.abs(body.vx) > Math.abs(body.vy) * 1.18
+  const laying = stop && ((isHB && !goal) || (p.team && p.num === hit?.num))
+  const face = laying
+    ? body.vx < 0
+      ? 'left'
+      : 'right'
+    : body.locked
+      ? p.team
+        ? 'front'
+        : 'back'
+      : isQB && snap > 0.4
+        ? body.x < 0
+          ? 'left'
+          : 'right'
+        : snap === 1 && !body.live
+          ? p.team
+            ? 'front'
+            : 'back'
+          : v > 0.25 && angle
+            ? body.vx < 0
+              ? 'left'
+              : 'right'
+            : v > 0.4
+              ? body.vy < 0
+                ? 'front'
+                : 'back'
+              : p.team
+                ? 'front'
+                : 'back'
+  const moving = snap < 1 ? snap > 0.03 : body.live && v > 0.4 && !stop
+  const pose = laying
+    ? isHB
+      ? 'down'
+      : 'dive'
+    : body.locked || (isLine && snap === 0)
+      ? 'block'
+      : moving
+        ? 'run'
+        : 'idle'
+  const scale = (isHB ? 1.13 : isLine ? 1.03 : 0.95) * clamp(1 - body.y * 0.008, 0.84, 1.03)
+  const feet = ground.y + (laying ? 7 : isHB ? 17 : 15) * scale
+  if (isHB && pose === 'run' && !stop) {
+    c.fillStyle = '#d9efac99'
+    for (let i = 0; i < 4; i++) {
+      const e = (t * 4 + i * 0.25) % 1
+      c.fillRect(
+        ground.x + (i % 2 ? 7 : -7) - body.vx * e * 3,
+        feet + 1 + e * (2 + body.vy * 1.4),
+        3 - e,
+        3 - e,
+      )
+    }
+  }
+  c.save()
+  c.translate(Math.round(ground.x), Math.round(feet))
+  if (isLine && !laying) c.scale(1, body.locked ? 0.79 : snap === 0 ? 0.75 : 0.93)
+  player(c, 0, 0, {
+    num: p.num,
+    team: p.team,
+    face,
+    pose,
+    scale,
+    ball: isHB && snap >= 1,
+    phase: p.num + t * (moving ? 18 : 3.7),
+  })
+  c.restore()
+}
+function touchdown(c, t) {
+  const colors = ['#ffcc3f', '#ebfbd9', '#398eff', lime]
+  for (let i = 0; i < 75; i++) {
+    const y = 4 + ((i * 87 + t * 60) % 134)
+    c.fillStyle = colors[i % 4]
+    c.fillRect((23 + i * 53 + Math.sin(i + t * 5) * 6) % 480, y, 3, 2 + (i % 4))
+  }
+}
+export function paint(
+  c,
+  {
+    front,
+    snap = 0,
+    frame = null,
+    run,
+    trail = [],
+    points = [],
+    cursor,
+    t = 0,
+    stop = false,
+    read = false,
+    scout = false,
+    comparison,
+    finger,
+  },
+) {
+  c.save()
+  c.imageSmoothingEnabled = false
+  c.lineCap = c.lineJoin = 'round'
+  stadium(c)
+  const bodies = (list, live) =>
+    list.map((p, i) => (live ? { meta: p, ...live[i], live: true } : beforeRun(p, snap)))
+  const blue = bodies(front.blue, frame?.blue),
+    red = bodies(front.red, frame?.red)
+  const runner = frame ? { meta: front.hb, ...frame.runner, live: true } : beforeRun(front.hb, snap)
+  const qb = frame ? { meta: front.qb, ...frame.qb } : beforeRun(front.qb, snap)
+  if (comparison?.length) line(c, comparison.map(screen), 3, '#ffdb89b0', [4, 6])
+  if (frame && !stop) route(c, points, false)
+  if (trail.length) {
+    const path = trail.map(screen)
+    line(c, path, 5, '#072435aa')
+    line(c, path, 3, lime)
+  }
+  if (!stop) drawRunnerMark(c, runner, t, !frame)
+  else {
+    const h = screen(runner)
+    line(
+      c,
+      [
+        { x: h.x - 30, y: h.y },
+        { x: h.x + 30, y: h.y },
+      ],
+      5,
+      dark,
+    )
+    line(
+      c,
+      [
+        { x: h.x - 30, y: h.y },
+        { x: h.x + 30, y: h.y },
+      ],
+      3,
+      lime,
+    )
+    ring(c, h.x, h.y, 24, 12, lime)
+  }
+  const group = [...blue, ...red, qb].sort((a, b) => b.y - a.y)
+  for (const body of [...group, runner]) sprite(c, body, t, snap, stop, run?.hit, run?.goal)
+  if (!frame && snap < 1) {
+    const snapOrigin = { x: 240, y: 320 }
+    const q = screen(qb)
+    const hand = { x: q.x + (q.x < 240 ? 10 : -10), y: q.y - 4 }
+    const pos =
+      snap < 0.33
+        ? blend(snapOrigin, hand, ease(snap / 0.33))
+        : blend(hand, screen(runner), ease((snap - 0.43) / 0.57))
+    ball(c, pos.x, pos.y, 'football', 1.08, snap * 6 + 1.45)
+  }
+  if (scout) defense(c, red, read)
+  if (read) {
+    if (!points.length && !cursor && !finger) {
+      const x = screen(START).x,
+        y = screen(START).y
+      ring(c, x, y + 17, 21 + 3 * Math.sin(t * 4), 8 + Math.sin(t * 4), lime, 1.5)
+      const dx = Math.round(3 * Math.sin(t * 4))
+      c.fillStyle = dark
+      c.fillRect(x + 53 + dx, y - 10, 118, 26)
+      label(c, 'DRAG #26', x + 112 + dx, y + 5, 11, lime)
+    }
+    route(c, points, true)
+    if (cursor) {
+      const h = screen(cursor)
+      line(c, [screen(points.at(-1) || START), h], 2, white, [3, 4])
+      ring(c, h.x, h.y, 8, 8, dark, 5)
+      ring(c, h.x, h.y, 8, 8, white)
+    }
+  }
+  if (read && finger) {
+    // Magnify the actual pixels under the finger away from its contact patch.
+    const h = screen(finger),
+      x = finger.left ? 14 : 330,
+      y = h.y < 200 ? 290 : 58
+    const u = clamp(h.x - 34, 0, 412),
+      v = clamp(h.y - 34, 0, 380)
+    c.fillStyle = dark
+    c.fillRect(x - 4, y - 4, 144, 144)
+    c.drawImage(c.canvas, u, v, 68, 68, x, y, 136, 136)
+    c.strokeStyle = white
+    c.lineWidth = 2
+    c.strokeRect(x, y, 136, 136)
+    ring(c, x + (h.x - u) * 2, y + (h.y - v) * 2, 12, 12, lime, 2)
+  }
+  if (stop && run?.goal) touchdown(c, t)
+  c.restore()
+}

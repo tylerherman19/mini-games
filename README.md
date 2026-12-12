@@ -1,28 +1,30 @@
-# Mini Games
+# Wrong Hole
 
-[Play the daily sports arcade](https://tylerherman19.github.io/mini-games/)
+[Play the daily challenge](https://tylerherman19.github.io/mini-games/)
 
-Six games, five rounds each. Every player gets the same set for a given date. New games arrive at midnight in Chicago. No accounts, analytics, third-party requests or server are required.
+You get five carries, each starting at the opponent’s 20. The total is net rushing yards, with a maximum of 100. Everyone gets the same five defensive looks each day. The game resets at midnight in America/Chicago.
 
-| Game | How to play | Scoring |
-| --- | --- | --- |
-| [Spot the Ball](https://tylerherman19.github.io/mini-games/#spot) | Switch cameras, scrub the tackle and mark forward progress | Lowest total error in inches |
-| [Wrong Hole](https://tylerherman19.github.io/mini-games/#hole) | Cut into a gap as the blocks develop | Total rushing yards, including losses |
-| [Take the Two?](https://tylerherman19.github.io/mini-games/#two) | Pick a shot and release in green | Endgames won, with green releases tracked |
-| [Freeze Frame](https://tylerherman19.github.io/mini-games/#freeze) | Read the defense and tap a receiver | Clean shot 2, safe reset 1, turnover or forced shot 0 |
-| [Tunnel Vision](https://tylerherman19.github.io/mini-games/#tunnel) | Swing or take after a pitch disappears | Correct decisions out of 5 |
-| [The Last 38](https://tylerherman19.github.io/mini-games/#clock) | Manage downs, time and coverage | Touchdowns out of 5, including scores at zero |
+## Draw a run
+
+1. Snap the ball. The action pauses when #26 takes the handoff.
+2. Tap the gap you want and tap again for each cut. You can also drag from #26 to draw the whole route with one stroke.
+3. Drag a white point to move a bend or pull the solid line to insert one. The dotted line shows the automatic sprint after your last cut. On touchscreens a magnifier shows the gap under your finger.
+4. Select **Run it**. Once the runner takes off, the score is locked. Watch a slow replay or test another route without changing the official result.
+
+On a keyboard, focus the field after the snap. Aim with the arrows, hold Shift for smaller adjustments, and press Enter to place each cut. Z undoes the previous action and Escape clears the path.
+
+The five fronts are 4–3 Over, 3–4 Odd, 4–2–5 Nickel, 4–3 Under and 5–2 Bear. **Read D** labels defenders and shows the push of the defensive line at the handoff. Blue is the line of scrimmage. Gold is 10 yards.
+
+## Scores and sharing
+
+Share a link to the same daily challenge, copy your result or download a scorecard. Practice generates new looks and stays out of daily stats. Saved routes and streaks are local to this browser. Challenge scores are friendly targets supplied by the sender. No account, online leaderboard or server-side verification is required.
 
 ## Development
 
-Run `python3 -m http.server 8080` in this directory and open `http://localhost:8080/`. Run `node --test tests/*.test.js` with Node 20 or later. The browser loads plain JavaScript modules from the repository root.
+The site uses static HTML, CSS, JavaScript modules and canvas. The artwork and animations are drawn in code. Fonts are hosted locally with their licenses in the assets folder.
 
-Daily results, progress, sound settings and streaks stay in local storage. Practice creates an independent set after a daily run. A score link includes the game, date and target in the URL fragment. Targets are self-reported and cannot change the recipient’s stored results.
+Run `python3 -m http.server 8000` at the repository root and visit [localhost](http://localhost:8000/). Run `npm test` with Node 22 or later. No build or dependency installation is needed.
 
-## Hosting
+The field and editor use yard coordinates. The same smoothed path feeds the preview and the fixed 60 Hz simulation. The drive stores input routes so a reload reconstructs each play including its replay. The five-front tests check assignments, route editing, deterministic contact and scoring, progression over a sample of seeded looks and multiple touchdown paths on the final front.
 
-GitHub Pages serves the root of the publishing branch. Keep the publishing branch in sync with main when releasing. If you fork the game, update the share URL in src/main.js and the scorecard footer in src/scorecard.js.
-
-## Credits
-
-The scenes, players and game icons use custom pixel art. Archivo, Barlow Condensed and Press Start 2P are bundled with their respective Open Font Licenses in assets.
+GitHub Pages serves the root of the gh-pages branch. Keep it synchronized with main for releases.
