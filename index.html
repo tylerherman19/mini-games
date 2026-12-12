@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0d111a" />
+    <title>Mini Games • Daily Sports Arcade</title>
+    <meta
+      name="description"
+      content="Six daily sports games. Five rounds each. Call the spot, read the pitch or beat the buzzer, then challenge a friend."
+    />
+    <meta property="og:title" content="Mini Games • Daily Sports Arcade" />
+    <meta
+      property="og:description"
+      content="Football, basketball and baseball. Get the same five plays as your friends, every day."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="./assets/arcade.svg" />
+    <link
+      rel="preload"
+      href="./assets/barlow-condensed-latin-800-italic.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="./assets/press-start-2p-latin-400-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap masthead">
+        <a href="#spot" id="brand" aria-label="Mini Games home"
+          ><img src="./assets/arcade.svg" alt="" width="48" height="40" /><span
+            >Mini <em>Games</em></span
+          ></a
+        >
+        <div class="utilities">
+          <span id="date"></span>
+          <button id="sound" class="icon" aria-label="Sound"></button>
+          <button id="stats" class="icon" title="My stats" aria-label="My stats"></button>
+          <button id="help" class="icon" title="How to play" aria-label="How to play"></button>
+        </div>
+      </div>
+      <nav class="wrap" aria-label="Choose a game" id="tabs"></nav>
+    </header>
+    <main class="wrap">
+      <div class="layout">
+        <section class="info" aria-label="Scoreboard">
+          <div id="meta" class="eyebrow"></div>
+          <h1 id="title"></h1>
+          <div id="score"></div>
+        </section>
+        <div class="screen" id="screen">
+          <canvas id="game" width="480" height="320" aria-label="Game field" role="img"></canvas>
+          <div id="hud" aria-hidden="true"><span></span><span></span></div>
+        </div>
+        <section id="panel" aria-label="Game controls"></section>
+      </div>
+      <div id="tools">
+        <button id="rules" class="textButton">How to play</button>
+        <button id="challenge" class="textButton">Challenge a friend</button>
+      </div>
+      <footer>
+        <button id="daily" class="textButton"></button>
+        <span id="reset"></span>
+      </footer>
+      <div id="warning" role="status"></div>
+    </main>
+    <dialog id="modal" aria-labelledby="modalHeading">
+      <div class="dialog-top">
+        <h2 id="modalHeading"></h2>
+        <button class="icon" id="close" aria-label="Close"></button>
+      </div>
+      <div id="contents"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <noscript>Enable JavaScript to play Mini Games.</noscript>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
