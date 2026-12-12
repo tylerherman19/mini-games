@@ -1,5 +1,6 @@
+import { guideAt } from './reads.js'
 import { stadium, player, ball, label } from './stadium.js'
-import { screen, blend, ease, pathFor, START, GOAL, clamp } from './field.js'
+import { screen, blend, ease, pathFor, START, GOAL, clamp } from './field.js?v=3'
 
 const lime = '#d0ff54',
   dark = '#0c2030',
@@ -36,14 +37,10 @@ function triangle(c, x, y, color, size = 7, angle = 0) {
   c.fill()
   c.restore()
 }
-function route(c, points, editable) {
+function route(c, points, origin) {
   if (!points.length) return
-  const path = pathFor(points).map(screen)
+  const path = pathFor(points, origin).map(screen)
   const end = path.at(-1)
-  if (!editable) {
-    line(c, path, 3, '#f7ffebb0', [4, 7])
-    return
-  }
   const sprint = points.at(-1).y < GOAL
   if (sprint) {
     line(c, path.slice(-2), 4.5, '#113328b8', [6, 7])
@@ -64,12 +61,40 @@ function route(c, points, editable) {
   }
   triangle(c, end.x, end.y - 6, lime, 7)
 }
+function showPlan(c, remaining, changed) {
+  const path = remaining.map(screen)
+  line(c, path, 5, changed ? '#15272e70' : '#15272ecc', [6, 7])
+  line(c, path, changed ? 2 : 3, changed ? '#ffffff77' : white, [6, 7])
+  const last = path.at(-1)
+  if (!changed) triangle(c, last.x, last.y - 6, white, 7)
+}
+function pursuit(c, red, arrows) {
+  for (const [i, item] of arrows.entries()) {
+    const h = screen(red[item.i])
+    const dx = item.dx,
+      dy = -item.dy
+    const speed = Math.hypot(dx, dy)
+    if (i === 0) {
+      ring(c, h.x, h.y + 12, 16, 5, dark, 4)
+      ring(c, h.x, h.y + 12, 16, 5, '#ffbe62')
+    }
+    if (speed < 0.08) continue
+    const tip = { x: h.x + (dx / speed) * 32, y: h.y + (dy / speed) * 32 }
+    const base = { x: h.x + (dx / speed) * 11, y: h.y + (dy / speed) * 11 }
+    line(c, [base, tip], 5, dark)
+    line(c, [base, tip], 2.5, '#ffac70')
+    triangle(c, tip.x, tip.y, '#ffac70', 5, Math.atan2(dy, dx) + Math.PI / 2)
+  }
+}
 function drawRunnerMark(c, p, t, still) {
   const { x, y } = screen(p)
   const off = still ? 17 : 15
   ring(c, x, y + off, 19, 6, dark, 5)
   ring(c, x, y + off, 19, 6, lime, 2.5)
-  if (still) triangle(c, x + 26, y + Math.sin(4 * t) * 2, lime, 7, -Math.PI / 2)
+  if (still) {
+    const side = x > 428 ? -1 : 1
+    triangle(c, x + side * 26, y + Math.sin(4 * t) * 2, lime, 7, (-side * Math.PI) / 2)
+  }
 }
 function defense(c, red, read) {
   // Anchor the scouting overlay above the helmets. Separate labels when a stunt
@@ -214,6 +239,7 @@ export function paint(
     read = false,
     scout = false,
     comparison,
+    arrows = [],
     finger,
   },
 ) {
@@ -228,14 +254,16 @@ export function paint(
   const runner = frame ? { meta: front.hb, ...frame.runner, live: true } : beforeRun(front.hb, snap)
   const qb = frame ? { meta: front.qb, ...frame.qb } : beforeRun(front.qb, snap)
   if (comparison?.length) line(c, comparison.map(screen), 3, '#ffdb89b0', [4, 6])
-  if (frame && !stop) route(c, points, false)
+  if (frame && !stop && !read)
+    line(c, guideAt(run, trail.length - 1).map(screen), 3, '#f7ffebb0', [4, 7])
+  if (frame && read) showPlan(c, run.remaining, points.length > 0)
   if (trail.length) {
     const path = trail.map(screen)
     line(c, path, 5, '#072435aa')
     line(c, path, 3, lime)
   }
-  if (!stop) drawRunnerMark(c, runner, t, !frame)
-  else {
+  if (!stop && !read) drawRunnerMark(c, runner, t, !frame)
+  if (stop) {
     const h = screen(runner)
     line(
       c,
@@ -258,7 +286,15 @@ export function paint(
     ring(c, h.x, h.y, 24, 12, lime)
   }
   const group = [...blue, ...red, qb].sort((a, b) => b.y - a.y)
-  for (const body of [...group, runner]) sprite(c, body, t, snap, stop, run?.hit, run?.goal)
+  const poseTime = frame && read ? frame.t : t
+  for (const body of group) {
+    if (frame && read && (!body.meta.team || body.y < runner.y - 1.5)) c.globalAlpha = 0.6
+    sprite(c, body, poseTime, snap, stop, run?.hit, run?.goal)
+    c.globalAlpha = 1
+  }
+  if (frame && read) pursuit(c, red, arrows)
+  if (read) drawRunnerMark(c, runner, t, true)
+  sprite(c, runner, poseTime, snap, stop, run?.hit, run?.goal)
   if (!frame && snap < 1) {
     const snapOrigin = { x: 240, y: 320 }
     const q = screen(qb)
@@ -269,9 +305,9 @@ export function paint(
         : blend(hand, screen(runner), ease((snap - 0.43) / 0.57))
     ball(c, pos.x, pos.y, 'football', 1.08, snap * 6 + 1.45)
   }
-  if (scout) defense(c, red, read)
+  if (scout) defense(c, red, read && !frame)
   if (read) {
-    if (!points.length && !cursor && !finger) {
+    if (!frame && !points.length && !cursor && !finger) {
       const x = screen(START).x,
         y = screen(START).y
       ring(c, x, y + 17, 21 + 3 * Math.sin(t * 4), 8 + Math.sin(t * 4), lime, 1.5)
@@ -280,10 +316,10 @@ export function paint(
       c.fillRect(x + 53 + dx, y - 10, 118, 26)
       label(c, 'DRAG #26', x + 112 + dx, y + 5, 11, lime)
     }
-    route(c, points, true)
+    route(c, points, frame?.runner || START)
     if (cursor) {
       const h = screen(cursor)
-      line(c, [screen(points.at(-1) || START), h], 2, white, [3, 4])
+      line(c, [screen(points.at(-1) || frame?.runner || START), h], 2, white, [3, 4])
       ring(c, h.x, h.y, 8, 8, dark, 5)
       ring(c, h.x, h.y, 8, 8, white)
     }

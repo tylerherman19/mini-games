@@ -1,4 +1,4 @@
-import { START, world, screen, simplify, distance, segmentDistance } from './field.js'
+import { START, world, screen, simplify, distance, segmentDistance } from './field.js?v=3'
 
 const LIMIT = 24
 export function validRoute(points) {
@@ -18,7 +18,8 @@ export function validRoute(points) {
 }
 // Finger motions are measured in field coordinates, independent of phone resolution.
 export class RouteEditor {
-  constructor(points = []) {
+  constructor(points = [], origin = START) {
+    this.origin = { x: origin.x, y: origin.y }
     this.points = validRoute(points) ? points.slice() : []
     this.history = []
     this.drag = null
@@ -61,8 +62,8 @@ export class RouteEditor {
     }
     // A stroke from the ballcarrier redraws the entire route. Elsewhere,
     // continue the existing path, move a knot, or insert a cut into a segment.
-    const restart = distance(p, START) < 1.85
-    const chain = [START, ...original]
+    const restart = distance(p, this.origin) < 1.85
+    const chain = [this.origin, ...original]
     let segment = -1
     if (index < 0 && !restart)
       for (let k = 1; k < chain.length; k++) {
@@ -86,10 +87,10 @@ export class RouteEditor {
         this.points = [...d.original.slice(0, d.segment), p, ...d.original.slice(d.segment)]
     } else {
       const base = d.restart ? [] : d.original
-      const last = base.at(-1) || START
+      const last = base.at(-1) || this.origin
       // Start at the ball, even when a thumb first lands on the helmet or feet.
       // Ignore small motions inside the initial contact area.
-      if (d.restart && !d.leftRunner && distance(p, START) > 1.85)
+      if (d.restart && !d.leftRunner && distance(p, this.origin) > 1.85)
         d.leftRunner = d.stroke.length - 1
       if (d.restart && !d.leftRunner) return
       const stroke = d.restart ? d.stroke.slice(d.leftRunner) : d.stroke
@@ -120,13 +121,13 @@ export class RouteEditor {
       return true
     }
     if (key === 'Enter' && this.cursor) {
-      if (distance(this.points.at(-1) || START, this.cursor) > 0.25)
+      if (distance(this.points.at(-1) || this.origin, this.cursor) > 0.25)
         this.replace([...this.points, this.cursor])
       this.cursor = null
       return true
     }
     if (!key.startsWith('Arrow')) return false
-    const from = screen(this.cursor || this.points.at(-1) || START)
+    const from = screen(this.cursor || this.points.at(-1) || this.origin)
     const dx = key === 'ArrowLeft' ? -delta : key === 'ArrowRight' ? delta : 0
     const dy = key === 'ArrowUp' ? -delta : key === 'ArrowDown' ? delta : 0
     this.cursor = world(from.x + dx, from.y + dy)

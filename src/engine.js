@@ -1,4 +1,4 @@
-import { GOAL, FPS, START, clamp, mix, blend, distance, pathFor, ease, pos } from './field.js'
+import { GOAL, FPS, START, clamp, mix, blend, distance, pathFor, ease, pos } from './field.js?v=3'
 
 // Fixed steps keep the same route reproducible on high and low refresh rate displays.
 const DT = 1 / FPS
@@ -117,8 +117,18 @@ function advanceRunner(runner, route, index, blue, t) {
   runner.y += runner.vy * DT
   return index
 }
-export function simulate(front, points, { film = true } = {}) {
-  const route = pathFor(points)
+// A read is offered once per level, just before contact with the next group.
+// A null adjustment means keep the exact path, including any corner already in progress.
+export const READ_AT = [1.15, 5.25]
+export function simulate(
+  front,
+  points,
+  { film = true, interactive = false, adjustments = [] } = {},
+) {
+  let route = pathFor(points)
+  const reads = [],
+    guides = [{ from: 0, path: route }]
+  let remaining = null
   const blue = front.blue.map(state),
     red = front.red.map(state),
     qb = state(front.qb)
@@ -156,6 +166,27 @@ export function simulate(front, points, { film = true } = {}) {
       }
     }
     if (hit) break
+    // Replaying the committed inputs up to this tick preserves all 22 players'
+    // velocities, pursuit angles and block timers. Only future targets change.
+    if (reads.length < READ_AT.length && runner.y >= READ_AT[reads.length] && step < FPS * 8) {
+      const levelIndex = reads.length
+      reads.push(step)
+      const origin = pos(runner.x, runner.y)
+      if (interactive && levelIndex >= adjustments.length) {
+        remaining = [
+          origin,
+          ...route.slice(index).filter((q, i) => i || distance(q, origin) > 0.001),
+        ]
+        reason = 'read'
+        break
+      }
+      const cut = adjustments[levelIndex]
+      if (cut?.length) {
+        route = pathFor(cut, origin)
+        guides.push({ from: step, path: route })
+        index = 1
+      }
+    }
   }
   // The goal line must actually be reached before awarding the twentieth yard.
   const yards = goal ? GOAL : Math.min(GOAL - 1, Math.round(runner.y)) || 0
@@ -169,10 +200,15 @@ export function simulate(front, points, { film = true } = {}) {
     time,
     spot: pos(runner.x, runner.y),
     frames,
+    reads,
+    remaining,
+    guides,
+    adjustments,
   }
 }
 export const signed = (n) => (n > 0 ? '+' + n : String(n))
 export function summarize(run, points) {
+  if (run.reason === 'read') throw new Error('A carry awaiting a decision cannot be scored')
   const { yards, goal, hit, brushed, stalled } = run
   let detail
   if (goal) detail = 'You cleared the front and beat the safety to the goal line.'
@@ -207,5 +243,6 @@ export function summarize(run, points) {
             : 'Tackled',
     detail,
     points,
+    adjustments: run.adjustments,
   }
 }

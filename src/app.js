@@ -1,9 +1,19 @@
 import { dayOf, midnight, pretty, parseRoute, streak, sum, recap, shareMessage } from './season.js'
-import { formationFor, restore, saved, roundOf, storageKey, scoreHistory } from './drive.js'
-import { world, FPS } from './field.js'
-import { simulate, signed, summarize } from './engine.js'
-import { RouteEditor } from './route.js'
-import { paint } from './render.js'
+import {
+  formationFor,
+  restore,
+  saved,
+  roundOf,
+  storageKey,
+  scoreHistory,
+  replayRun,
+  pendingRun,
+} from './drive.js?v=3'
+import { world, FPS } from './field.js?v=3'
+import { simulate, signed, summarize } from './engine.js?v=3'
+import { readDefense } from './reads.js'
+import { RouteEditor } from './route.js?v=3'
+import { paint } from './render.js?v=3'
 import { icon } from './ui.js'
 import { copyText, paintCard, download } from './share.js'
 import { sound, setSound, unlock } from './audio.js'
@@ -78,6 +88,8 @@ let today = dayOf(),
   front,
   phase,
   editor
+let pending = null,
+  look = null
 let run,
   filmRow,
   original,
@@ -102,14 +114,22 @@ function updateSound() {
   b.setAttribute('aria-label', (b.title = audio ? 'Mute sound' : 'Enable sound'))
   b.setAttribute('aria-pressed', String(audio))
 }
-function persist(to = phase) {
+function ahead(previous) {
+  const count = previous?.routes?.length ?? 0
+  if (count !== rows.length) return count > rows.length
+  if (!previous?.pending || !Array.isArray(previous.pending.adjustments)) return false
+  if (!pending) return true
+  return previous.pending.adjustments?.length > pending.adjustments.length
+}
+function persist(to = phase, draft = editor.points) {
   if (practice || alternate || reviewing) return
   const key = storageKey(day)
   const previous = read(key)
-  if (previous?.routes?.length > rows.length) return
-  write(key, { ...saved(rows, to, editor.points), total: sum(rows) })
+  if (ahead(previous)) return
+  write(key, { ...saved(rows, to, draft, pending), total: sum(rows) })
 }
 function resetScene() {
+  pending = look = null
   animation = null
   run = filmRow = original = pointer = finger = frame = null
   snap = 0
@@ -141,16 +161,38 @@ function load(fromPractice = false) {
   resetScene()
   if (phase === 'draw') {
     snap = 1
-    editor = new RouteEditor(data.draft)
+    run = pendingRun(front, data.pending)
+    if (run) {
+      pending = data.pending
+      pauseForRead(data.draft)
+    } else editor = new RouteEditor(data.draft)
   } else if (phase === 'result' || phase === 'end') {
     filmRow = rows.at(-1)
     editor = new RouteEditor(filmRow.points)
-    run = simulate(front, editor.points)
+    run = replayRun(front, filmRow)
     finishFrame()
   }
   render()
 }
+function levelBar(level) {
+  $('#formation').className = 'steps'
+  $('#formation').innerHTML = ['Line', 'Linebackers', 'Secondary']
+    .map(
+      (name, i) =>
+        '<span class="' +
+        (i === level ? 'active' : i < level ? 'past' : '') +
+        '"' +
+        (i === level ? ' aria-current="step"' : '') +
+        '>' +
+        (i < level ? icon('check', 13) : '') +
+        name +
+        '</span>',
+    )
+    .join('')
+}
 function render() {
+  const reading = phase === 'draw' && !!pending
+  const level = reading ? run.reads.length : (animation?.level ?? 0)
   dirty = true
   const mobileDate = pretty(day)
   $('#day').innerHTML =
@@ -159,7 +201,8 @@ function render() {
   $('#challenge').innerHTML = target === null ? '' : icon('trophy', 16) + 'Beat ' + target + ' yd'
   $('#mode').textContent = practice ? 'Back to daily' : day !== today ? 'Play today' : 'Practice'
   // Commit at launch, reveal at the whistle.
-  const displayed = phase === 'run' && !alternate ? rows.slice(0, -1) : rows
+  const displayed =
+    phase === 'run' && !alternate && run.reason !== 'read' ? rows.slice(0, -1) : rows
   $('#drive').innerHTML =
     '<div class="meter">' +
     (phase === 'end' ? 'Final' : 'Carry ' + round + '/5') +
@@ -181,13 +224,17 @@ function render() {
       )
     }).join('') +
     '</div>'
-  $('#formation').innerHTML = '<i></i>' + front.name + ' · ' + front.play
+  if (['draw', 'run', 'replay'].includes(phase)) levelBar(level)
+  else {
+    $('#formation').className = ''
+    $('#formation').innerHTML = '<i></i>' + front.name + ' · ' + front.play
+  }
   $('#state').innerHTML =
     '<i></i>' +
     {
       pre: 'Pre-snap',
       snap: 'Handoff',
-      draw: alternate ? 'Re-draw' : 'Draw route',
+      draw: reading ? signed(run.yards) + ' yd' : alternate ? 'Re-draw' : 'Plan run',
       run: 'Live',
       replay: 'Replay',
       result: alternate ? 'What if' : 'Whistle',
@@ -211,7 +258,7 @@ function render() {
       kicker = '1st & 10 · Opp 20'
       desc =
         round === 1
-          ? 'You’re <b>#26 in blue.</b> Snap the ball, then draw your path through the defense. Five carries. Most yards wins.'
+          ? 'You’re <b>#26 in blue.</b> Plan your run at the handoff. Adjust as you reach the linebackers and safeties.'
           : front.tip
       buttons =
         primary('snap', 'Snap ball', 'play') +
@@ -224,33 +271,39 @@ function render() {
         scout
           ? 'Red tags mark the defensive line. DE sets the edge, DT and NT defend the middle. Watch the linebackers behind them.'
           : round === 1
-            ? front.tip
+            ? 'Five carries from the 20. Gain as many yards as you can. Each defense gets tougher.'
             : 'Every carry starts at the 20. The gold line marks a first down. Reach the end zone for 20 yards.',
       )
       break
     case 'draw':
-      title = alternate ? 'Try another path' : 'Draw your run'
-      kicker = alternate ? 'Score locked' : '#26 · Your move'
+      title = ['Plan your run', 'Linebackers', 'Secondary'][level]
+      kicker = (alternate ? 'Retry · ' : '') + 'Read ' + (level + 1) + '/3'
       desc = drawText()
       buttons =
-        primary('run', alternate ? 'Test run' : 'Run it', 'play', !editor.points.length) +
+        primary('run', runLabel(), 'play', !reading && !editor.points.length) +
         '<div class="tools">' +
         action('undo', 'Undo', 'undo') +
-        action('clear', 'Clear', 'clear') +
+        action('clear', reading ? 'Reset' : 'Clear', 'clear') +
         dButton() +
         tool(
-          alternate ? 'back' : 'resnap',
-          alternate ? 'Back to scored run' : 'Watch snap again',
+          alternate ? 'back' : reading ? 'watch' : 'resnap',
+          alternate
+            ? 'Back to scored run'
+            : reading
+              ? 'Watch last section again'
+              : 'Watch snap again',
           alternate ? 'close' : 'replay',
         ) +
         '</div>'
       note = hint(
         'route',
-        scout
-          ? 'Arrows show where each defensive lineman is pushing. Find the space he leaves behind.'
-          : alternate
-            ? 'Gold shows your original run. Only your first attempt counts.'
-            : 'The dotted line is your sprint to the goal. Drag from #26 to start over.',
+        reading
+          ? look.hint
+          : scout
+            ? 'Arrows show where each defensive lineman is pushing. Find the space he leaves behind.'
+            : alternate
+              ? 'Gold shows your original run. Only your first attempt counts.'
+              : 'White dashes show the sprint after your last cut. Use Read D to see which way the line is moving.',
       )
       break
     case 'snap':
@@ -263,10 +316,14 @@ function render() {
           ? 'Watch the line shift. You’ll draw when #26 gets the ball.'
           : phase === 'replay'
             ? 'Follow #26 and watch where the defense closes in.'
-            : 'Your route is locked in. Watch the defense react.'
+            : [
+                'Watch the linebackers react to your first move.',
+                'Watch which way the safeties break.',
+                'Last cut. Race to the end zone.',
+              ][level]
       buttons = primary(
         'skip',
-        phase === 'snap' ? 'Draw now' : phase === 'replay' ? 'End replay' : 'Skip to result',
+        phase === 'snap' ? 'Draw now' : phase === 'replay' ? 'End replay' : 'Fast forward',
         'next',
       )
       note = ''
@@ -345,15 +402,29 @@ function render() {
   $('#note').innerHTML = note
   if (phase === 'draw') updateEditor()
 }
+function runLabel() {
+  if (pending) return editor.points.length ? 'Run new route' : 'Keep route'
+  return alternate ? 'Test run' : 'Run it'
+}
 function drawText() {
+  if (pending) {
+    if (editor.points.length)
+      return '<b>New route in lime.</b> Tap to add another cut, or reset to keep your plan.'
+    return (
+      '<b>Tap or drag to cut.</b> White dashes show your plan.' +
+      (look.arrows.length ? ' Orange arrows show pursuit.' : '')
+    )
+  }
   if (!editor.points.length)
-    return '<b>Drag from #26</b> to draw a path, or <b>tap a gap</b> to aim. Tap again to add a cut.'
+    return '<b>Tap a gap</b> or drag from #26. Draw as far as you want. You can adjust after the line.'
   return '<b>Tap to add a cut.</b> Drag a white point to adjust it. Dashes show the final sprint.'
 }
 function updateEditor() {
   dirty = true
   const hasRoute = editor.points.length > 0
-  $('[data-act="run"]').disabled = !hasRoute || !!editor.drag
+  const button = $('[data-act="run"]')
+  button.disabled = (!hasRoute && !pending) || !!editor.drag
+  if (button.textContent !== runLabel()) button.innerHTML = icon('play', 21) + runLabel()
   $('[data-act="undo"]').disabled = !hasRoute && !editor.history.length
   $('[data-act="clear"]').disabled = !hasRoute
   if (!editor.drag && $('#instructions').innerHTML !== drawText())
@@ -373,6 +444,7 @@ function draw() {
     read: phase === 'draw',
     scout: scout && (phase === 'pre' || phase === 'draw'),
     finger,
+    arrows: look?.arrows,
     comparison: alternate ? original : null,
   })
   dirty = false
@@ -388,37 +460,80 @@ function snapBall() {
   sound('snap')
   render()
 }
-function startPlay(replay = false) {
-  if (!replay) {
-    if (!editor.points.length || editor.drag) return
-    if (!practice && !alternate && read(storageKey(day))?.routes?.length > rows.length) {
+function pauseForRead(draft = []) {
+  phase = 'draw'
+  frame = run.frames.at(-1)
+  trail = run.frames.map((f) => f.runner)
+  stop = false
+  look = readDefense(front, run)
+  editor = new RouteEditor(draft, run.spot)
+}
+function startPlay(replay = false, watch = false) {
+  let from = 0,
+    level = 0
+  if (watch) {
+    from = run.reads.at(-2) || 0
+    level = run.reads.length - 1
+  } else if (!replay) {
+    if ((!pending && !editor.points.length) || editor.drag) return
+    if (!practice && !alternate && ahead(read(storageKey(day)))) {
       load()
-      toast('Scored in another tab. Showing your saved play.')
+      toast('Updated from another tab. Showing the latest decision.')
       return
     }
-    run = simulate(front, editor.points)
-    filmRow = summarize(run, editor.points)
-    if (!alternate) {
-      rows.push(filmRow)
-      persist('result')
+    if (pending) {
+      from = run.frames.length - 1
+      level = run.reads.length
+    }
+    const play = pending
+      ? {
+          points: pending.points,
+          adjustments: [...pending.adjustments, editor.points.length ? editor.points : null],
+        }
+      : { points: editor.points, adjustments: [] }
+    run = simulate(front, play.points, { interactive: true, adjustments: play.adjustments })
+    if (run.reason === 'read') {
+      pending = play
+      persist('draw', [])
+    } else {
+      pending = null
+      filmRow = summarize(run, play.points)
+      if (!alternate) {
+        rows.push(filmRow)
+        persist('result')
+      }
     }
   }
-  phase = replay ? 'replay' : 'run'
-  scout = false
-  stop = false
-  trail = []
-  frame = run.frames[0]
-  animation = { elapsed: 0, duration: run.time + 0.72, speed: replay ? 0.6 : 1 }
-  sound('snap')
+  phase = replay || watch ? 'replay' : 'run'
+  scout = stop = false
+  trail = run.frames.slice(0, from + 1).map((f) => f.runner)
+  frame = run.frames[from]
+  const paused = run.reason === 'read'
+  animation = {
+    elapsed: from / FPS,
+    duration: run.time + (paused ? 0 : 0.72),
+    speed: replay || watch ? 0.6 : 1,
+    level,
+    watch,
+  }
+  sound(from ? 'tap' : 'snap')
   render()
 }
 function finishAnimation() {
   if (!animation) return
+  const watch = animation.watch
   animation = null
   if (phase === 'snap') {
     snap = 1
     phase = 'draw'
     persist()
+  } else if (run.reason === 'read') {
+    if (watch) {
+      phase = 'draw'
+      frame = run.frames.at(-1)
+      trail = run.frames.map((f) => f.runner)
+    } else pauseForRead()
+    sound('ok')
   } else {
     finishFrame()
     phase = 'result'
@@ -447,13 +562,20 @@ function step(dt) {
     return
   }
   const idx = Math.floor(a.elapsed * FPS)
+  if (phase === 'replay' && !a.watch) {
+    const level = run.reads.filter((tick) => tick <= idx).length
+    if (level !== a.level) {
+      a.level = level
+      levelBar(level)
+    }
+  }
   frame = run.frames[idx]
   trail = run.frames.slice(0, idx + 1).map((f) => f.runner)
-  $('#state').innerHTML =
-    '<i></i>' +
+  const value =
     (phase === 'replay' ? 'Replay · ' : '') +
     signed(Math.min(19, Math.round(frame.runner.y))) +
     ' yd'
+  if ($('#state').textContent !== value) $('#state').innerHTML = '<i></i>' + value
 }
 function loop(now) {
   const dt = Math.min(0.075, (now - lastTime) / 1000)
@@ -475,6 +597,7 @@ function loop(now) {
   requestAnimationFrame(loop)
 }
 function retry() {
+  pending = look = null
   if (!alternate) original = run.frames.map((f) => f.runner)
   alternate = true
   phase = 'draw'
@@ -486,10 +609,11 @@ function retry() {
   render()
 }
 function back() {
+  pending = look = null
   alternate = false
   filmRow = rows[round - 1]
   editor = new RouteEditor(filmRow.points)
-  run = simulate(front, editor.points)
+  run = replayRun(front, filmRow)
   phase = 'result'
   finishFrame()
   render()
@@ -635,11 +759,11 @@ const demo =
 function help() {
   show(
     'How to play',
-    '<p><b>1. Snap the ball.</b> You’re #26 in blue. Watch your blockers engage the red defense. The play pauses at the handoff. Take your time.</p>' +
-      '<p><b>2. Pick a gap.</b> Tap anywhere on the field. Tap again to add a cut, or draw the entire path in one swipe from #26. The dotted line is the final sprint.</p>' +
+    '<p><b>1. The line.</b> Snap the ball. At the handoff, tap a gap or drag from #26 to draw a full route. Tap again for each bend. The dashed line finishes your run.</p>' +
+      '<p><b>2. Linebackers.</b> Clear the line and the play pauses. Orange arrows show recent movement. Keep the white route or draw a new one from your current spot.</p>' +
       demo +
-      '<p><b>3. Fine-tune.</b> Drag any white point to move it. Drag the lime line to insert a cut. Start again from #26 to redraw. Use Read D to see positions and the push of the line.</p>' +
-      '<p><b>4. Run it.</b> Each cut costs speed. Avoid running into your blockers. The blue line is zero, gold is 10 yards, and a touchdown is 20. Losses subtract from your total.</p>' +
+      '<p><b>3. Secondary.</b> Reach open field for one last read. Watch the safeties. Keep your path or cut toward space. Your speed and the defense carry over at both pauses.</p>' +
+      '<p><b>Editing.</b> Drag a white point to adjust it. Pull the lime line to insert a cut. Reset brings back your plan. Sharp cuts cost speed.</p><p><b>Scoring.</b> The blue line is zero, gold is 10 yards, and a touchdown is 20. Losses subtract from your total.</p>' +
       '<p>Five carries from the 20. Each defense gets tougher. Only the first run on each play counts.</p>' +
       '<p>Keyboard controls on the field use arrows to aim, Shift for fine adjustments, Enter for a cut, Z to undo and Esc to clear.</p>' +
       primary('close', 'Got it', 'check'),
@@ -711,7 +835,7 @@ function returnToScore() {
   phase = 'end'
   filmRow = rows.at(-1)
   editor = new RouteEditor(filmRow.points)
-  run = simulate(front, editor.points)
+  run = replayRun(front, filmRow)
   finishFrame()
   render()
 }
@@ -761,7 +885,7 @@ function handle(key) {
     resetScene()
     filmRow = rows[round - 1]
     editor = new RouteEditor(filmRow.points)
-    run = simulate(front, editor.points)
+    run = replayRun(front, filmRow)
     snap = 1
     startPlay(true)
     return
@@ -774,6 +898,10 @@ function handle(key) {
   }
   if (key === 'run' && phase === 'draw') {
     startPlay()
+    return
+  }
+  if (key === 'watch' && phase === 'draw' && pending) {
+    startPlay(false, true)
     return
   }
   if (key === 'replay' && phase === 'result') {
@@ -820,7 +948,7 @@ dialog.addEventListener('click', (e) => {
 })
 window.addEventListener('hashchange', () => load())
 window.addEventListener('storage', (e) => {
-  if (!practice && e.key === storageKey(day) && read(e.key)?.routes?.length > rows.length) {
+  if (!practice && !alternate && !reviewing && e.key === storageKey(day) && ahead(read(e.key))) {
     load()
     toast('Updated from another tab')
   }

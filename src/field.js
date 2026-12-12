@@ -18,9 +18,9 @@ export function ease(x) {
   return x * x * (3 - 2 * x)
 }
 // A modest corner radius keeps the visible route and the actual running line identical.
-export function pathFor(points) {
-  const out = [START]
-  const controls = [START, ...points]
+export function pathFor(points, origin = START) {
+  const out = [origin]
+  const controls = [origin, ...points]
   const end = controls.at(-1)
   if (end.y < GOAL) controls.push(pos(end.x, GOAL))
   for (let i = 1; i < controls.length - 1; i++) {

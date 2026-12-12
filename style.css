@@ -30,6 +30,7 @@
   font-display: swap;
 }
 :root {
+  scrollbar-gutter: stable;
   color-scheme: dark;
   --bg: #0c111c;
   --panel: #151e2e;
@@ -834,6 +835,50 @@ textarea {
     stroke-dashoffset: 0;
   }
   .demo .hand {
+    display: none;
+  }
+}
+#formation.steps {
+  gap: 0;
+  color: #a9b6cb;
+}
+.steps span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.steps span + span::before {
+  content: '›';
+  margin-left: 6px;
+  color: #76879c;
+}
+.steps .active {
+  color: var(--lime);
+}
+.steps .past {
+  color: #fafbff;
+}
+.steps .past svg {
+  color: var(--lime);
+}
+@media (max-width: 820px) {
+  #formation.steps {
+    font-size: 13px;
+    letter-spacing: 0.5px;
+  }
+  .steps span {
+    gap: 3px;
+  }
+  .steps span + span::before {
+    margin-left: 3px;
+  }
+}
+@media (max-width: 385px) {
+  #formation.steps {
+    font-size: 12px;
+    letter-spacing: 0.15px;
+  }
+  .steps .past svg {
     display: none;
   }
 }
