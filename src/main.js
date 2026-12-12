@@ -36,7 +36,8 @@ let now = dayOf(),
   noticeTimer,
   muted,
   card,
-  share
+  share,
+  shareURL
 function warning() {
   $('#warning').textContent =
     'Storage is unavailable. This run will last until you close or reload the page.'
@@ -165,6 +166,7 @@ function openShare(results = false) {
   const name = games[id].name
   const invite = !practice && results ? '/' + sum(data.results) : ''
   const url = practice ? '' : publicURL + '#' + id + '/' + day + invite
+  shareURL = url
   share = results
     ? shareMessage(id, name, day, data.results, url, practice)
     : 'Play ' + name + ' with me. Five rounds, same plays.\n' + url
@@ -192,13 +194,17 @@ function openShare(results = false) {
   card = results
     ? paintCard($('.resultCard'), id, name, day, data.results, practice, $('#brand img'))
     : null
-  if (!results) share = url
 }
 async function shareAction(name) {
   if (name === 'save' && card) download(card, 'mini-games-' + active.id + '-' + active.day)
   if (name === 'native') {
     try {
-      await navigator.share({ title: games[active.id].name, text: share })
+      const message = { title: games[active.id].name, text: share }
+      if (shareURL) {
+        message.url = shareURL
+        message.text = share.slice(0, -shareURL.length).trimEnd()
+      }
+      await navigator.share(message)
       return
     } catch (err) {
       if (err.name === 'AbortError') return
@@ -206,13 +212,18 @@ async function shareAction(name) {
   }
   if (name === 'native' || name === 'copy') {
     const status = $('#copyStatus')
-    if (await copyText(share))
-      status.textContent = card ? 'Score and challenge link copied.' : 'Challenge link copied.'
+    const payload = card ? share : shareURL
+    if (await copyText(payload))
+      status.textContent = card
+        ? shareURL
+          ? 'Score and challenge link copied.'
+          : 'Practice score copied.'
+        : 'Challenge link copied.'
     else {
       status.textContent = 'Select and copy your challenge.'
       const field = document.createElement('textarea')
       field.readOnly = true
-      field.value = share
+      field.value = payload
       status.append(field)
       field.select()
     }
@@ -404,6 +415,7 @@ function startScreen() {
   if (!active.round && !active.summary) newRound(active)
   chrome()
   render()
+  tick()
 }
 function newRound(s) {
   const n = s.data.results.length + 1
@@ -459,6 +471,7 @@ function tick() {
   const t = new Date()
   if (t >= resetAt || dayOf(t) !== now) {
     now = dayOf(t)
+    notify('A new set of games is ready.')
     resetAt = midnight(t)
     chrome()
   }

@@ -91,7 +91,10 @@ export function recap(id, rows) {
       n + (n === 1 ? ' inch' : ' inches') + ' off',
       exact + ' exact · ' + (n / 5).toFixed(1) + ' in per call',
     ],
-    hole: [n + ' yards', (n / 5).toFixed(1) + ' per carry · Longest run ' + best + ' yd'],
+    hole: [
+      n + (Math.abs(n) === 1 ? ' yard' : ' yards'),
+      (n / 5).toFixed(1) + ' per carry · Longest run ' + best + ' yd',
+    ],
     two: [
       n + '–' + (5 - n) + ' record',
       greens + '/' + shots + ' green · ' + sum(rows, 'ot') + ' in OT',
@@ -107,9 +110,17 @@ export function recap(id, rows) {
     ],
     tunnel: [
       n + '/5 reads',
-      takes + ' good ' + (takes === 1 ? 'take' : 'takes') + ' · ' + (n - takes) + ' good swings',
+      takes +
+        ' good ' +
+        (takes === 1 ? 'take' : 'takes') +
+        ' · ' +
+        (n - takes) +
+        (n - takes === 1 ? ' good swing' : ' good swings'),
     ],
-    clock: [n + '/5 TDs', sum(rows, 'used') + ' timeouts used · 5 drives'],
+    clock: [
+      n + '/5 TDs',
+      sum(rows, 'used') + (sum(rows, 'used') === 1 ? ' timeout' : ' timeouts') + ' used · 5 drives',
+    ],
   }
   return line[id]
 }
