@@ -1,6 +1,6 @@
 import { player } from './players.js'
 import { paintIcon } from './ui.js'
-import { pretty, recap, driveMark } from './season.js?v=5'
+import { pretty, recap, driveMark } from './season.js?v=7'
 
 export function paintCard(canvas, day, rows, practice) {
   const c = canvas.getContext('2d')
@@ -57,7 +57,7 @@ export function paintCard(canvas, day, rows, practice) {
     rect(x, 511, 181, 165, '#1b2435')
     text('DRIVE ' + drive, x + 90, 553, '700 27px Archivo', gray, 'center')
     text(
-      (r.goal ? 'TD +' : 'STOP +') + r.award,
+      (r.goal ? 'TD +' : r.fumble ? 'FUMBLE +' : 'STOP +') + r.award,
       x + 90,
       611,
       '700 46px Barlow',

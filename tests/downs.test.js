@@ -39,7 +39,7 @@ test('four yards leaves 2nd & 6 at the 16, crossing the 10 keeps all extra yards
   assert.equal(downText(loss.after), '2nd & Goal')
   const td = gain(loss.after, 11)
   assert.ok(td.goal && !td.turnover && !td.first)
-  assert.equal(td.award, 44)
+  assert.equal(td.award, 36)
   assert.deepEqual(td.after, startDrive(2))
 })
 test('convert on fourth down then score on eighth snap, or turn it over and earn only net yardage', () => {
@@ -58,7 +58,7 @@ test('convert on fourth down then score on eighth snap, or turn it over and earn
   assert.equal(downText(s), '4th & Goal')
   assert.equal(gain(s, 0).award, 19)
   const td = gain(s, 1)
-  assert.equal(td.award, 36)
+  assert.equal(td.award, 26)
   assert.equal(td.after, null)
   assert.ok(finished([td]))
   assert.equal(gain(startDrive(), 20).award, 50)
@@ -146,4 +146,15 @@ test('five full drives restore and replay every snap from its own original hash,
   }
   assert.equal(data.phase, 'end')
   assert.equal(data.rows.filter((r) => r.award !== null).length, 5)
+})
+
+test('all eight touchdown awards use snaps across the entire drive', () => {
+  const payouts = [50, 45, 40, 36, 33, 30, 28, 26]
+  for (let drive = 1; drive <= 5; drive++) {
+    let s = startDrive(drive)
+    for (const points of payouts) {
+      assert.equal(gain(s, s.ball).award, points)
+      s = gain(s, s.play === 4 ? 10 : 0).after
+    }
+  }
 })

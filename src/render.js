@@ -141,7 +141,7 @@ function beforeRun(p, snap) {
     locked: snap > 0.67 && (p.kind === 'line' || (p.assignment != null && p.num >= 60)),
   }
 }
-function sprite(c, screen, body, t, snap, stop, hit, goal) {
+function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
   const p = body.meta,
     isHB = p.role === 'HB',
     isQB = p.role === 'QB',
@@ -212,10 +212,43 @@ function sprite(c, screen, body, t, snap, stop, hit, goal) {
     face,
     pose,
     scale,
-    ball: isHB && snap >= 1,
+    ball: isHB && snap >= 1 && !loose,
     phase: p.num + t * (moving ? 18 : 3.7),
   })
   c.restore()
+}
+function looseBall(c, runner, h, progress) {
+  // Use the play clock so a slow-motion replay and a skipped play land in the same spot.
+  const t = clamp(progress, 0, 1)
+  const side = h.x < 108 ? 1 : h.x > 372 ? -1 : runner.vx < 0 ? -1 : 1
+  const travel = 1 - (1 - t) ** 1.6
+  const x = Math.round(h.x + side * (6 + 50 * travel))
+  const y = Math.round(Math.min(424, h.y + 6 + 7 * travel))
+  // Each bounce lasts half as long and rises a quarter as high.
+  const arc = (u) => 4 * u * (1 - u)
+  const height =
+    t < 0.52
+      ? 32 * arc(t / 0.52)
+      : t < 0.78
+        ? 8 * arc((t - 0.52) / 0.26)
+        : t < 0.91
+          ? 2 * arc((t - 0.78) / 0.13)
+          : 0
+  c.fillStyle = '#04172e80'
+  c.beginPath()
+  c.ellipse(x, y, 8 - height * 0.1, 3, 0, 0, Math.PI * 2)
+  c.fill()
+  if (t >= 0.78) {
+    ring(c, x, y - 2, 16, 9, dark, 5)
+    ring(c, x, y - 2, 16, 9, '#ffcb52')
+    c.fillStyle = dark
+    c.fillRect(x - 48, y - 50, 96, 26)
+    c.fillStyle = '#ad1f37'
+    c.fillRect(x - 45, y - 47, 90, 20)
+    label(c, 'FUMBLE!', x, y - 35, 11, white)
+    triangle(c, x, y - 21, '#ffcb52', 6, Math.PI)
+  }
+  ball(c, x, y - 5 - height, 'football', 1.36, side * (travel * 3 * Math.PI - 0.26))
 }
 function touchdown(c, t) {
   const colors = ['#ffcc3f', '#ebfbd9', '#398eff', lime]
@@ -237,6 +270,7 @@ export function paint(
     cursor,
     t = 0,
     stop = false,
+    fumbleProgress = 1,
     read = false,
     scout = false,
     comparison,
@@ -255,6 +289,7 @@ export function paint(
   const blue = bodies(front.blue, frame?.blue),
     red = bodies(front.red, frame?.red)
   const runner = frame ? { meta: front.hb, ...frame.runner, live: true } : beforeRun(front.hb, snap)
+  const loose = stop && run?.reason === 'fumble'
   const qb = frame ? { meta: front.qb, ...frame.qb } : beforeRun(front.qb, snap)
   if (comparison?.length) line(c, comparison.map(screen), 3, '#ffdb89b0', [4, 6])
   if (frame && !stop && !read)
@@ -266,7 +301,7 @@ export function paint(
     line(c, path, 3, lime)
   }
   if (!stop && !read) drawRunnerMark(c, screen, runner, t, !frame)
-  if (stop) {
+  if (stop && !loose) {
     const h = screen(runner)
     line(
       c,
@@ -309,8 +344,9 @@ export function paint(
   }
   if (frame && read) pursuit(c, screen, red, arrows)
   if (read) drawRunnerMark(c, screen, runner, t, true)
-  sprite(c, screen, runner, poseTime, snap, stop, run?.hit, run?.goal)
-  if (!frame && snap < 1) {
+  sprite(c, screen, runner, poseTime, snap, stop, run?.hit, run?.goal, loose)
+  if (loose) looseBall(c, runner, screen(runner), fumbleProgress)
+  else if (!frame && snap < 1) {
     const snapOrigin = screen({ x: 0, y: 0 })
     const q = screen(qb)
     const hand = { x: q.x + (q.x < snapOrigin.x ? 10 : -10), y: q.y - 4 }

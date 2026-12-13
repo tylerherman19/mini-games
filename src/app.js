@@ -9,7 +9,7 @@ import {
   shareMessage,
   driveMark,
   driveKey,
-} from './season.js?v=5'
+} from './season.js?v=7'
 import {
   frontFor,
   scorePlay,
@@ -20,19 +20,20 @@ import {
   scoreHistory,
   replayRun,
   pendingRun,
-} from './drive.js?v=5'
-import { downText, finished, situationAt, DRIVES } from './downs.js?v=4'
+} from './drive.js?v=7'
+import { downText, finished, situationAt, DRIVES, touchdownPoints } from './downs.js?v=7'
 import { FPS } from './field.js?v=4'
-import { simulate, signed, readWindows, spotYards } from './engine.js?v=4'
+import { simulate, signed, readWindows, spotYards, FUMBLE_ODDS } from './engine.js?v=7'
 import { readDefense } from './reads.js?v=4'
 import { RouteEditor } from './route.js?v=4'
-import { paint } from './render.js?v=4'
+import { paint } from './render.js?v=7'
 import { icon } from './ui.js'
-import { shareScore, paintCard, download } from './share.js?v=5'
+import { shareScore, paintCard, download } from './share.js?v=7'
 import { demo, animateSwipe, offerDailyGuide } from './tutorial.js?v=6'
 import { sound, setSound, unlock } from './audio.js'
 
 const $ = (s) => document.querySelector(s)
+const CONTACT_HOLD = 0.72
 const pitch = $('#pitch'),
   c = pitch.getContext('2d', { alpha: false }),
   dialog = $('dialog')
@@ -96,6 +97,7 @@ let today = dayOf(),
   day,
   target,
   practice,
+  classic,
   seed,
   rows,
   round,
@@ -140,7 +142,7 @@ function persist(to = phase, draft = editor.points) {
   const key = storageKey(day)
   const previous = read(key)
   if (ahead(previous)) return
-  write(key, saved(rows, to, draft, pending))
+  write(key, saved(rows, to, draft, pending, classic))
 }
 function edit(points, origin) {
   return new RouteEditor(points, origin, front.view)
@@ -152,7 +154,7 @@ function resetScene() {
   snap = 0
   trail = []
   alternate = stop = scout = false
-  front = frontFor(seed, situationAt(rows, round))
+  front = frontFor(seed, situationAt(rows, round), classic)
   dirty = true
   editor = edit()
 }
@@ -172,6 +174,7 @@ function load(fromPractice = false) {
   target = practice ? null : info.target
   seed = practice ? 'p' + Math.random().toString(36).slice(2) : day
   const data = restore(seed, practice ? null : read(storageKey(day)))
+  classic = data.classic
   rows = data.rows
   phase = data.phase
   round = roundOf(rows, phase)
@@ -235,7 +238,9 @@ function render() {
     : result?.goal
       ? 'Touchdown'
       : result?.turnover
-        ? 'Turnover'
+        ? result.fumble
+          ? 'Fumble'
+          : 'Turnover'
         : downText(situation)
   const spot = end
     ? rows.reduce((n, r) => n + r.value, 0) + ' YD'
@@ -271,7 +276,7 @@ function render() {
       const tip =
         label +
         ' · ' +
-        (row.goal ? 'TD' : 'Turnover') +
+        (row.goal ? 'TD' : row.fumble ? 'Fumble' : 'Turnover') +
         ' in ' +
         play +
         (play === 1 ? ' snap' : ' snaps') +
@@ -307,7 +312,7 @@ function render() {
   $('#state').innerHTML =
     '<i></i>' +
     {
-      pre: 'Pre-snap',
+      pre: 'TD worth ' + touchdownPoints(s.play, front.tdPoints),
       snap: 'Handoff',
       draw: reading ? signed(run.yards) + ' yd' : alternate ? 'Re-draw' : 'Plan run',
       run: 'Live',
@@ -416,16 +421,18 @@ function render() {
     case 'result': {
       const r = filmRow
       const official = rows[round - 1]
-      title = r.turnover ? 'Turnover' : r.title
+      title = r.turnover && !r.fumble ? 'Turnover' : r.title
       kicker =
         r.award === null
           ? '<span class="g' + r.grade + '">' + r.stat + '</span>'
           : '<span style="color:' + driveMark(r).color + '">' + r.stat + '</span>'
       const nextCall = r.goal
         ? 'Touchdown in ' + s.play + (s.play === 1 ? ' snap.' : ' snaps.')
-        : r.turnover
-          ? 'Stopped on fourth down at the ' + r.ball + '.'
-          : downText(r.after) + ' at the ' + r.ball + '.'
+        : r.fumble
+          ? r.detail
+          : r.turnover
+            ? 'Stopped on fourth down at the ' + r.ball + '.'
+            : downText(r.after) + ' at the ' + r.ball + '.'
       desc = alternate
         ? '<b>' + official.stat + ' counted · ' + r.stat + ' on retry.</b> ' + r.detail
         : '<b>' +
@@ -455,10 +462,16 @@ function render() {
         alternate
           ? 'Only the first run counts. The gold trail shows your scored run.'
           : r.goal
-            ? 'A touchdown earns 50 points minus 2 for each extra snap.'
-            : r.turnover
-              ? 'You keep one point per net yard gained, with a minimum of zero.'
-              : 'Try a different cut against this defense. Only your original run moves the ball.',
+            ? s.play === 1
+              ? 'One snap earns all 50 points. Five one-snap touchdowns make a perfect 250.'
+              : 'Scoring one snap earlier would have earned ' +
+                (touchdownPoints(s.play - 1, front.tdPoints) - r.award) +
+                ' more points.'
+            : r.fumble
+              ? 'Cut away from double hits. You keep one point per net yard on the drive.'
+              : r.turnover
+                ? 'You keep one point per net yard gained, with a minimum of zero.'
+                : 'Try a different cut against this defense. Only your original run moves the ball.',
       )
       break
     }
@@ -561,6 +574,8 @@ function draw() {
     cursor: editor.cursor,
     t: clock,
     stop,
+    fumbleProgress:
+      stop && animation && !reduced.matches ? (animation.elapsed - run.time) / CONTACT_HOLD : 1,
     read: phase === 'draw',
     scout: scout && (phase === 'pre' || phase === 'draw'),
     finger,
@@ -631,7 +646,7 @@ function startPlay(replay = false, watch = false) {
   const paused = run.reason === 'read'
   animation = {
     elapsed: from / FPS,
-    duration: run.time + (paused ? 0 : 0.72),
+    duration: run.time + (paused ? 0 : CONTACT_HOLD),
     speed: replay || watch ? 0.6 : 1,
     level,
     watch,
@@ -657,7 +672,8 @@ function finishAnimation() {
   } else {
     finishFrame()
     phase = 'result'
-    sound(run.goal ? 'win' : filmRow.first ? 'good' : run.yards >= 4 ? 'ok' : 'miss')
+    if (filmRow.fumble) sound('miss')
+    else sound(run.goal ? 'win' : filmRow.first ? 'good' : run.yards >= 4 ? 'ok' : 'miss')
   }
   render()
   if (phase === 'draw') {
@@ -679,8 +695,8 @@ function step(dt) {
   if (a.elapsed >= run.time) {
     if (!stop) {
       finishFrame()
-      $('#state').textContent = run.goal ? 'Touchdown!' : filmRow.stat
-      sound(run.goal ? 'good' : 'hit')
+      $('#state').textContent = run.goal || filmRow.fumble ? filmRow.title : filmRow.stat
+      sound(filmRow.fumble ? 'bounce' : run.goal ? 'good' : 'hit')
     }
     return
   }
@@ -883,18 +899,41 @@ function colorLegend() {
     '</div>'
   )
 }
+function scoringGuide() {
+  const cells = front.tdPoints
+    .map(
+      (value, i) => '<td style="color:' + driveKey[Math.min(i, 3)].color + '">' + value + '</td>',
+    )
+    .join('')
+  return (
+    '<p><b>' +
+    (classic ? 'Original scoring.' : 'Scoring.') +
+    '</b> Count every snap in the drive, even after a first down. Points post when the drive ends.</p>' +
+    '<table class="payouts" aria-label="Touchdown points by snap"><thead><tr><th scope="row">Snap</th>' +
+    front.tdPoints.map((_, i) => '<th scope="col">' + (i + 1) + '</th>').join('') +
+    '</tr></thead><tbody><tr><th scope="row">Pts</th>' +
+    cells +
+    '</tr></tbody></table>' +
+    (classic
+      ? ''
+      : '<p><b>Fumbles.</b> Run straight into two or more defenders at once and there’s a 1 in ' +
+        FUMBLE_ODDS +
+        ' chance of losing the ball. A fumble ends the drive on any down.</p>') +
+    '<p><b>Turnovers.</b> Keep one point per net yard gained, down to zero. Only your first attempt on each snap counts.</p>' +
+    colorLegend()
+  )
+}
 function help() {
   show(
     'How to play',
-    '<p><b>Five drives from the 20.</b> You have four downs to reach the gold line at the 10. Get there and you have four fresh downs to score from wherever you were tackled. A touchdown or a failed fourth down ends the drive.</p>' +
+    '<p><b>Five drives from the 20.</b> You have four downs to reach the gold line at the 10. Get there and you have four fresh downs to score from wherever you were tackled. A touchdown or turnover ends the drive.</p>' +
       '<p><b>Read the pressure.</b> Orange arrows mark the key defenders. After each run, the safety with an orange ring shifts toward your last gap. Later drives have quicker pursuit and shorter blocks. On a short field you may only need one or two reads.</p>' +
       '<p><b>1. The line.</b> Snap the ball. At the handoff, tap a gap or drag from #26 to draw a full route. Tap again for each bend. The dashed line finishes your run.</p>' +
       '<p><b>2. Linebackers.</b> Clear the line and the play pauses. Orange arrows show recent movement. Keep the white route or draw a new one from your current spot.</p>' +
       demo +
       '<p><b>3. Secondary.</b> Reach open field for one last read. Watch the safeties. Keep your path or cut toward space. Your speed and the defense carry over at both pauses.</p>' +
       '<p><b>Editing.</b> Drag a white point to adjust it. Pull the lime line to insert a cut. Reset brings back your plan. Sharp cuts cost speed.</p>' +
-      '<p><b>Scoring.</b> A touchdown earns 50 points minus 2 per extra snap. A turnover earns one point per net yard gained, with a minimum of zero. Points post when the drive ends. Only your first run on each play counts.</p>' +
-      colorLegend() +
+      scoringGuide() +
       '<p>Keyboard controls on the field use arrows to aim, Shift for fine adjustments, Enter for a cut, Z to undo and Esc to clear.</p>' +
       primary('close', 'Got it', 'check'),
   )
@@ -905,7 +944,15 @@ function review() {
     rows
       .map((r, i) => {
         const s = r.before
-        const summary = r.goal ? 'TD' : r.turnover ? 'Stopped' : r.first ? 'First down' : ''
+        const summary = r.goal
+          ? 'TD'
+          : r.fumble
+            ? 'Fumble'
+            : r.turnover
+              ? 'Stopped'
+              : r.first
+                ? 'First down'
+                : ''
         return (
           (s.play === 1 ? '<h3>Drive ' + s.drive + '</h3>' : '') +
           '<div class="row"><span>' +
