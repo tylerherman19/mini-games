@@ -8,7 +8,7 @@ The blue line marks the new spot. The down box moves with it, while the chains s
 
 ## What changes on each play
 
-Each drive opens with a different defensive call. The rest of the calls rotate in a daily order, with a different look on every consecutive snap. Orange arrows mark the main threats. After a run, look for the safety with the orange ring. He shifts toward the gap you attacked on the last snap. A cut away from him can open up the field.
+The five opening calls stay in the same order each day. The date sets the direction of pressure, defender alignments, block timing and the order of later calls. Players starting the same daily challenge get the same setup. Practice generates a fresh setup each game. Orange arrows mark the main threats. After a run, look for the safety with the orange ring. He shifts toward the gap you attacked on the last snap. A cut away from him can open up the field.
 
 | Drive | Opening call | What to watch |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ The pressure meter increases each drive. Blocks last less time and defenders rea
 
 ## Up to three reads on each carry
 
-A short swipe demonstration appears at the first handoff. Choose **Continue** to draw your own route. The game remembers that choice in this browser across daily games and practice. Revisit the demonstration in **How to play**.
+The swipe demonstration appears at the first handoff of the day. Choose **Continue** to draw your own route. It appears once per browser across daily games, practice and archived challenges, resetting at midnight Central time. You can always replay it in **How to play**.
 
 1. **Defensive line** — Snap the ball. At the handoff, tap a gap or drag from #26 to plan your whole run. Tap again for each extra bend. White dashes show the sprint after the last cut.
 2. **Linebackers** — Get through the line and the play pauses. Orange arrows show how unblocked defenders just moved. Choose **Keep route** to follow the white dashes, or tap open grass or drag from #26 to redraw the remaining path. Choose **Run new route** to commit.

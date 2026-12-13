@@ -29,7 +29,7 @@ import { RouteEditor } from './route.js?v=4'
 import { paint } from './render.js?v=4'
 import { icon } from './ui.js'
 import { shareScore, paintCard, download } from './share.js?v=5'
-import { demo, animateSwipe } from './tutorial.js?v=5'
+import { demo, animateSwipe, offerDailyGuide } from './tutorial.js?v=6'
 import { sound, setSound, unlock } from './audio.js'
 
 const $ = (s) => document.querySelector(s)
@@ -856,20 +856,21 @@ function stats() {
       primary('close', 'Back to game', 'play'),
   )
 }
-const guideKey = 'wrong-hole:swipe-guide'
 function maybeShowTutorial() {
   // Teach the gesture when the field first accepts it. Never interrupt
   // a cut, saved route, retry or film review.
-  if (phase !== 'draw' || rows.length || pending || editor.points.length || read(guideKey)) return
-  draw()
-  show(
-    'Swipe to draw',
-    demo +
-      '<p><b>Swipe from #26</b> through a gap, or tap where you want to go. Tap <b>Run it</b> to start.</p>' +
-      '<p>When the play pauses, swipe again to cut or tap <b>Keep route</b>.</p>' +
-      primary('continue', 'Continue', 'next'),
-    false,
-  )
+  if (phase !== 'draw' || rows.length || pending || editor.points.length) return
+  offerDailyGuide(read, write, () => {
+    draw()
+    show(
+      'Swipe to draw',
+      demo +
+        '<p><b>Swipe from #26</b> through a gap, or tap where you want to go. Tap <b>Run it</b> to start.</p>' +
+        '<p>When the play pauses, swipe again to cut or tap <b>Keep route</b>.</p>' +
+        primary('continue', 'Continue', 'next'),
+      false,
+    )
+  })
 }
 function colorLegend() {
   return (
@@ -991,7 +992,6 @@ function handle(key) {
     return
   }
   if (key === 'continue') {
-    write(guideKey, true)
     dialog.close()
     pitch.focus({ preventScroll: true })
     return
