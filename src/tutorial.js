@@ -1,5 +1,17 @@
 import { player, rect } from './players.js'
 import { blend, clamp } from './field.js?v=4'
+import { dayOf } from './season.js?v=5'
+
+const guideKey = 'wrong-hole:swipe-guide'
+
+export function offerDailyGuide(read, write, open, now = new Date()) {
+  // Use the current Central date, even in practice or an older challenge.
+  const today = dayOf(now)
+  if (read(guideKey) === today) return
+  open()
+  // A refresh or a second tab should not repeat a guide already on screen.
+  write(guideKey, today)
+}
 
 export const demo =
   '<canvas class="demo" width="360" height="184" role="img" aria-label="A swipe starts on blue number 26, goes up through a gap, then cuts right around a defender."></canvas>'
