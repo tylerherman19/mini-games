@@ -1,6 +1,6 @@
 import { makeFront, fieldView } from './field.js?v=4'
 import { simulate, summarize } from './engine.js?v=4'
-import { randomFor, sum } from './season.js?v=4'
+import { randomFor, sum } from './season.js?v=5'
 import { validRoute } from './route.js?v=4'
 import { configureDefense } from './defense.js?v=4'
 import { startDrive, advance, finished, DRIVES } from './downs.js?v=4'

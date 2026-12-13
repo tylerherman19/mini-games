@@ -82,21 +82,27 @@ export function recap(rows) {
       (rows.length === 1 ? ' snap' : ' snaps'),
   ]
 }
+// Use the snap number for the whole drive. The down resets at the chains.
+export const driveKey = [
+  { square: '🟩', color: '#85ed8a', label: '1 snap' },
+  { square: '🟨', color: '#ffe364', label: '2 snaps' },
+  { square: '🟧', color: '#ff9c4a', label: '3 snaps' },
+  { square: '🟪', color: '#cb9cff', label: '4+ snaps' },
+  { square: '🟥', color: '#ff807d', label: 'Turnover' },
+]
+export function driveMark(row) {
+  if (row.award == null) return null
+  return row.goal ? driveKey[Math.min(row.before.play, 4) - 1] : driveKey[4]
+}
 export function shareMessage(day, rows, url, practice = false) {
-  const [headline, detail] = recap(rows)
-  const squares = rows
-    .filter((r) => r.award != null)
-    .map((r) => (r.goal ? '🟩' : '🟥'))
-    .join('')
+  const squares = rows.map((r) => driveMark(r)?.square).join('')
+  const touchdowns = rows.filter((r) => r.goal).length
   return [
     'Wrong Hole · ' + (practice ? 'Practice' : pretty(day)),
-    squares + '  ' + headline,
-    detail,
-    practice ? '' : 'Five drives from the 20. Can you beat me?',
+    squares + '  ' + sum(rows) + '/250',
+    touchdowns + ' TD · ' + rows.length + ' snaps',
     url,
-  ]
-    .filter(Boolean)
-    .join('\n')
+  ].join('\n')
 }
 export function streak(days, today) {
   let current = days.has(today) ? today : dayShift(today, -1),

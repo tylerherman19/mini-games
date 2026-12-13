@@ -22,6 +22,8 @@ The pressure meter increases each drive. Blocks last less time and defenders rea
 
 ## Up to three reads on each carry
 
+A short swipe demonstration appears at the first handoff. Choose **Continue** to draw your own route. The game remembers that choice in this browser across daily games and practice. Revisit the demonstration in **How to play**.
+
 1. **Defensive line** — Snap the ball. At the handoff, tap a gap or drag from #26 to plan your whole run. Tap again for each extra bend. White dashes show the sprint after the last cut.
 2. **Linebackers** — Get through the line and the play pauses. Orange arrows show how unblocked defenders just moved. Choose **Keep route** to follow the white dashes, or tap open grass or drag from #26 to redraw the remaining path. Choose **Run new route** to commit.
 3. **Secondary** — Reach open field for one last chance to change direction as the safeties close in. A tackle at any point ends the carry.
@@ -33,6 +35,16 @@ On a keyboard, focus the field after the snap. Aim with the arrows, hold Shift f
 ## Scores and sharing
 
 A touchdown earns **50 points** minus two per extra snap. A failed drive earns one point per net yard, with a minimum of zero. Points post at the end of each drive. The maximum score is 250.
+
+Every square represents one drive. The scoreboard, shared message and downloadable card use the number of snaps across the entire drive, including snaps after a first down.
+
+| Result | Color | Points |
+| --- | --- | --- |
+| Touchdown on snap 1 | 🟩 Green | 50 |
+| Touchdown on snap 2 | 🟨 Yellow | 48 |
+| Touchdown on snap 3 | 🟧 Orange | 46 |
+| Touchdown on snap 4–8 | 🟪 Purple | 44–36 |
+| Turnover on downs | 🟥 Red | 0–19 |
 
 The daily game resets at midnight in America/Chicago. Older yardage-based records stay separate. Older challenge links still select their date without importing a yardage target.
 

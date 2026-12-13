@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseRoute, recap, shareMessage, sum } from '../src/season.js'
-import { paintCard } from '../src/share.js'
+import { driveMark, parseRoute, recap, shareMessage, sum } from '../src/season.js'
+import { paintCard, shareScore } from '../src/share.js'
 
 const day = '2026-12-12'
 const url = 'https://tylerherman19.github.io/mini-games/#drive/' + day + '/160'
@@ -44,9 +44,8 @@ test('challenge URLs validate the date and points, preserving just the date of o
 
 test('share text has five drive outcomes, a points challenge and the URL on its last line', () => {
   const text = shareMessage(day, rows, url)
-  assert.match(text, /🟩🟩🟥🟥🟩  160 points/)
-  assert.match(text, /3 TD · 77 yards · 17 snaps/)
-  assert.match(text, /Can you beat me/)
+  assert.ok(text.includes('🟩🟧🟥🟥🟧  160/250'))
+  assert.match(text, /3 TD · 17 snaps/)
   assert.equal(text.split('\n').at(-1), url)
   const practice = shareMessage(day, rows, '/', true)
   assert.match(practice, /Practice/)
@@ -55,14 +54,22 @@ test('share text has five drive outcomes, a points challenge and the URL on its 
 
 test('the card includes one tile per drive, including a zero-point stop', () => {
   const labels = []
+  const colors = []
   const ctx = new Proxy(
     {
-      fillText: (t) => labels.push(t),
+      fillText(t) {
+        labels.push(t)
+        if (/^(TD|STOP) /.test(t)) colors.push(this.fillStyle)
+      },
       measureText: () => ({ width: 650 }),
     },
     { get: (obj, k) => obj[k] ?? (() => {}) },
   )
   const canvas = paintCard({ getContext: () => ctx }, day, rows, false)
+  assert.deepEqual(
+    colors,
+    rows.filter((r) => r.award != null).map((r) => driveMark(r).color),
+  )
   assert.equal(canvas.width, 1080)
   assert.equal(canvas.height, 816)
   assert.deepEqual(
@@ -76,4 +83,76 @@ test('the card includes one tile per drive, including a zero-point stop', () => 
   assert.ok(labels.includes('1 snap'))
   assert.ok(labels.includes('6 snaps'))
   assert.ok(labels.includes('160 POINTS'))
+})
+
+test('drive colors count all snaps, even when the down resets, and a stop always stays red', () => {
+  const marks = ['🟩', '🟨', '🟧', '🟪', '🟪', '🟪', '🟪', '🟪']
+  const colors = new Set()
+  for (let play = 1; play <= 8; play++) {
+    const row = {
+      before: { play, down: ((play - 1) % 4) + 1 },
+      goal: true,
+      award: 50 - 2 * (play - 1),
+    }
+    const mark = driveMark(row)
+    assert.equal(mark.square, marks[play - 1])
+    colors.add(mark.color)
+    assert.equal(driveMark({ ...row, goal: false, award: null }), null)
+  }
+  for (const award of [0, 9, 19]) {
+    const mark = driveMark({ before: { play: 4, down: 4 }, goal: false, award })
+    assert.equal(mark.square, '🟥')
+    colors.add(mark.color)
+  }
+  assert.equal(colors.size, 5)
+})
+
+test('nine snaps and five touchdowns share as 242/250, only a perfect game is all green', () => {
+  function game(plays) {
+    return plays.flatMap((count, i) =>
+      Array.from({ length: count }, (_, j) => ({
+        before: { drive: i + 1, play: j + 1 },
+        goal: j + 1 === count,
+        award: j + 1 === count ? 50 - 2 * j : null,
+        value: j + 1 === count ? 20 : 0,
+      })),
+    )
+  }
+  const nine = game([1, 2, 1, 2, 3])
+  const link = url.replace('/160', '/242')
+  assert.equal(
+    shareMessage(day, nine, link),
+    ['Wrong Hole · Dec 12', '🟩🟨🟩🟨🟧  242/250', '5 TD · 9 snaps', link].join('\n'),
+  )
+  assert.ok(
+    shareMessage(day, game([1, 1, 1, 1, 1]), url.replace('/160', '/250')).includes(
+      '🟩🟩🟩🟩🟩  250/250',
+    ),
+  )
+  assert.ok(shareMessage(day, game([1, 1, 1, 1, 5]), link).includes('🟩🟩🟩🟩🟪  242/250'))
+})
+
+test('the phone share sheet gets the squares and one separate challenge URL, while Copy includes both', async () => {
+  const text = shareMessage(day, rows, url)
+  const shared = []
+  const copied = []
+  const service = {
+    share: async (data) => shared.push(data),
+    clipboard: { writeText: async (data) => copied.push(data) },
+  }
+  assert.equal(await shareScore(text, true, service), 'shared')
+  assert.deepEqual(shared, [
+    { title: 'Wrong Hole', text: 'Wrong Hole · Dec 12\n🟩🟧🟥🟥🟧  160/250\n3 TD · 17 snaps', url },
+  ])
+  assert.deepEqual(copied, [])
+  assert.equal(await shareScore(text, false, service), 'copied')
+  assert.deepEqual(copied, [text])
+  service.share = async () => {
+    throw new DOMException('dismissed', 'AbortError')
+  }
+  assert.equal(await shareScore(text, true, service), 'cancelled')
+  assert.deepEqual(copied, [text])
+  delete service.share
+  assert.equal(await shareScore(text, true, service), 'copied')
+  assert.deepEqual(copied, [text, text])
 })

@@ -1,6 +1,6 @@
 import { player } from './players.js'
 import { paintIcon } from './ui.js'
-import { pretty, recap } from './season.js?v=4'
+import { pretty, recap, driveMark } from './season.js?v=5'
 
 export function paintCard(canvas, day, rows, practice) {
   const c = canvas.getContext('2d')
@@ -53,7 +53,7 @@ export function paintCard(canvas, day, rows, practice) {
     if (r.award == null) continue
     const { drive, play } = r.before
     const x = 56 + (drive - 1) * 196
-    const color = r.goal ? accent : '#ff928a'
+    const { color } = driveMark(r)
     rect(x, 511, 181, 165, '#1b2435')
     text('DRIVE ' + drive, x + 90, 553, '700 27px Archivo', gray, 'center')
     text(
@@ -72,9 +72,27 @@ export function paintCard(canvas, day, rows, practice) {
   text('tylerherman19.github.io/mini-games', 1024, 763, '500 28px Archivo', gray, 'right')
   return canvas
 }
-export async function copyText(text) {
+// The share sheet gets the challenge URL separately. Copy includes it on
+// the last line, just as it appears in the plain-text result.
+export async function shareScore(text, native, service = navigator) {
+  if (native && service.share) {
+    try {
+      const cut = text.lastIndexOf('\n')
+      await service.share({
+        title: 'Wrong Hole',
+        text: text.slice(0, cut),
+        url: text.slice(cut + 1),
+      })
+      return 'shared'
+    } catch (e) {
+      if (e.name === 'AbortError') return 'cancelled'
+    }
+  }
+  return (await copyText(text, service)) ? 'copied' : 'manual'
+}
+async function copyText(text, service) {
   try {
-    await navigator.clipboard.writeText(text)
+    await service.clipboard.writeText(text)
     return true
   } catch {
     const target = document.querySelector('dialog[open]') || document.body
@@ -93,11 +111,19 @@ export async function copyText(text) {
     }
   }
 }
-export function download(card, name) {
+export async function download(card, name) {
+  const png = await new Promise((resolve) => card.toBlob(resolve, 'image/png'))
+  if (!png) throw new Error('PNG export failed')
   const link = document.createElement('a')
-  link.href = card.toDataURL('image/png')
+  const url = URL.createObjectURL(png)
+  link.href = url
   link.download = name + '.png'
   document.body.append(link)
-  link.click()
-  link.remove()
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    // Some mobile browsers read the blob after the click handler returns.
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  }
 }

@@ -7,7 +7,9 @@ import {
   sum,
   recap,
   shareMessage,
-} from './season.js?v=4'
+  driveMark,
+  driveKey,
+} from './season.js?v=5'
 import {
   frontFor,
   scorePlay,
@@ -18,7 +20,7 @@ import {
   scoreHistory,
   replayRun,
   pendingRun,
-} from './drive.js?v=4'
+} from './drive.js?v=5'
 import { downText, finished, situationAt, DRIVES } from './downs.js?v=4'
 import { FPS } from './field.js?v=4'
 import { simulate, signed, readWindows, spotYards } from './engine.js?v=4'
@@ -26,7 +28,8 @@ import { readDefense } from './reads.js?v=4'
 import { RouteEditor } from './route.js?v=4'
 import { paint } from './render.js?v=4'
 import { icon } from './ui.js'
-import { copyText, paintCard, download } from './share.js?v=4'
+import { shareScore, paintCard, download } from './share.js?v=5'
+import { demo, animateSwipe } from './tutorial.js?v=5'
 import { sound, setSound, unlock } from './audio.js'
 
 const $ = (s) => document.querySelector(s)
@@ -187,6 +190,7 @@ function load(fromPractice = false) {
     finishFrame()
   }
   render()
+  maybeShowTutorial()
 }
 function readCount() {
   return readWindows(front.view.ball).length + 1
@@ -250,18 +254,39 @@ function render() {
     Array.from({ length: DRIVES }, (_, i) => {
       const row = drives[i]
       const current = s.drive === i + 1 && !end
+      const label = 'Drive ' + (i + 1)
+      if (!row)
+        return (
+          '<div class="box ' +
+          (current ? 'now' : '') +
+          '" aria-label="' +
+          label +
+          (current ? ', current' : '') +
+          '">' +
+          (current ? icon('play', 13) : '–') +
+          '</div>'
+        )
+      const { color } = driveMark(row)
+      const play = row.before.play
+      const tip =
+        label +
+        ' · ' +
+        (row.goal ? 'TD' : 'Turnover') +
+        ' in ' +
+        play +
+        (play === 1 ? ' snap' : ' snaps') +
+        ' · ' +
+        row.award +
+        (row.award === 1 ? ' point' : ' points')
       return (
-        '<div class="box ' +
-        (row ? 'done g' + (row.goal ? 2 : 0) : current ? 'now' : '') +
-        '" aria-label="Drive ' +
-        (i + 1) +
-        (row
-          ? (row.goal ? ', touchdown, ' : ', turnover, ') + row.award + ' points'
-          : current
-            ? ', current'
-            : '') +
+        '<div class="box done" style="color:' +
+        color +
+        '" title="' +
+        tip +
+        '" aria-label="' +
+        tip +
         '">' +
-        (row ? row.award : current ? icon('play', 13) : '–') +
+        row.award +
         '</div>'
       )
     }).join('') +
@@ -392,7 +417,10 @@ function render() {
       const r = filmRow
       const official = rows[round - 1]
       title = r.turnover ? 'Turnover' : r.title
-      kicker = '<span class="g' + (r.turnover ? 0 : r.grade) + '">' + r.stat + '</span>'
+      kicker =
+        r.award === null
+          ? '<span class="g' + r.grade + '">' + r.stat + '</span>'
+          : '<span style="color:' + driveMark(r).color + '">' + r.stat + '</span>'
       const nextCall = r.goal
         ? 'Touchdown in ' + s.play + (s.play === 1 ? ' snap.' : ' snaps.')
         : r.turnover
@@ -446,7 +474,8 @@ function render() {
             : sum(rows) === target
               ? 'Tie game'
               : 'Target ' + target + ' pts'
-      desc = detail + '<br>Longest run ' + Math.max(...rows.map((r) => r.value)) + ' yd'
+      desc =
+        detail + ' · Longest run ' + Math.max(...rows.map((r) => r.value)) + ' yd' + colorLegend()
       buttons =
         primary('share', 'Share score', 'share') +
         '<div class="tools">' +
@@ -631,7 +660,10 @@ function finishAnimation() {
     sound(run.goal ? 'win' : filmRow.first ? 'good' : run.yards >= 4 ? 'ok' : 'miss')
   }
   render()
-  if (phase === 'draw') pitch.focus({ preventScroll: true })
+  if (phase === 'draw') {
+    pitch.focus({ preventScroll: true })
+    maybeShowTutorial()
+  }
 }
 function step(dt) {
   const a = animation
@@ -788,15 +820,17 @@ pitch.addEventListener('keydown', (e) => {
   }
 })
 
-function show(title, body) {
+function show(title, body, canClose = true) {
   $('#sheet').innerHTML =
     '<div class="dialogHead"><h2 id="heading">' +
     title +
     '</h2>' +
-    tool('close', 'Close', 'close') +
+    (canClose ? tool('close', 'Close', 'close') : '') +
     '</div>' +
     body
   dialog.showModal()
+  const example = dialog.querySelector('.demo')
+  if (example) animateSwipe(example, reduced)
 }
 const row = (k, v) => '<div class="row"><span>' + k + '</span><b>' + v + '</b></div>'
 function stats() {
@@ -822,31 +856,32 @@ function stats() {
       primary('close', 'Back to game', 'play'),
   )
 }
-const demo =
-  '<svg class="demo" viewBox="0 0 320 110" role="img" aria-label="Example route. Drag from number 26 through the gap, then change direction.">' +
-  '<path d="M75 0v110M148 0v110M221 0v110M294 0v110" stroke="#ffffff60" stroke-width="2"/>' +
-  '<circle cx="29" cy="78" r="16" fill="#1448a7" stroke="#f2bd3c" stroke-width="3"/>' +
-  '<text x="29" y="83" font-family="Archivo" text-anchor="middle" font-weight="700" font-size="14" fill="white">26</text>' +
-  '<path d="M44 70L113 32L179 66L240 32" fill="none" stroke="#c1f656" stroke-width="5" class="path"/>' +
-  '<path d="M240 32H297" stroke="white" stroke-width="3" stroke-dasharray="4 4"/>' +
-  '<path d="M294 24l12 8-12 8z" fill="#c1f656"/>' +
-  [
-    [113, 32],
-    [179, 66],
-    [240, 32],
-  ]
-    .map(
-      ([x, y], i) =>
-        '<circle class="bend" style="animation-delay:' +
-        i * 0.65 +
-        's" cx="' +
-        x +
-        '" cy="' +
-        y +
-        '" r="5" fill="white" stroke="#0c111c" stroke-width="2"/>',
-    )
-    .join('') +
-  '<g class="hand"><circle r="13" stroke="white" fill="#ffffff30" stroke-width="2"/><circle r="4" fill="white"/></g></svg>'
+const guideKey = 'wrong-hole:swipe-guide'
+function maybeShowTutorial() {
+  // Teach the gesture when the field first accepts it. Never interrupt
+  // a cut, saved route, retry or film review.
+  if (phase !== 'draw' || rows.length || pending || editor.points.length || read(guideKey)) return
+  draw()
+  show(
+    'Swipe to draw',
+    demo +
+      '<p><b>Swipe from #26</b> through a gap, or tap where you want to go. Tap <b>Run it</b> to start.</p>' +
+      '<p>When the play pauses, swipe again to cut or tap <b>Keep route</b>.</p>' +
+      primary('continue', 'Continue', 'next'),
+    false,
+  )
+}
+function colorLegend() {
+  return (
+    '<div class="drive-key" role="group" aria-label="Snaps to score or turnover">' +
+    driveKey
+      .map(
+        ({ color, label }) => '<span><i style="background:' + color + '"></i>' + label + '</span>',
+      )
+      .join('') +
+    '</div>'
+  )
+}
 function help() {
   show(
     'How to play',
@@ -858,6 +893,7 @@ function help() {
       '<p><b>3. Secondary.</b> Reach open field for one last read. Watch the safeties. Keep your path or cut toward space. Your speed and the defense carry over at both pauses.</p>' +
       '<p><b>Editing.</b> Drag a white point to adjust it. Pull the lime line to insert a cut. Reset brings back your plan. Sharp cuts cost speed.</p>' +
       '<p><b>Scoring.</b> A touchdown earns 50 points minus 2 per extra snap. A turnover earns one point per net yard gained, with a minimum of zero. Points post when the drive ends. Only your first run on each play counts.</p>' +
+      colorLegend() +
       '<p>Keyboard controls on the field use arrows to aim, Shift for fine adjustments, Enter for a cut, Z to undo and Esc to clear.</p>' +
       primary('close', 'Got it', 'check'),
   )
@@ -898,21 +934,9 @@ function challengeText() {
 }
 async function share(native) {
   const text = challengeText()
-  if (native && navigator.share) {
-    try {
-      const cut = text.lastIndexOf('\n')
-      await navigator.share({
-        title: 'Wrong Hole',
-        text: text.slice(0, cut),
-        url: text.slice(cut + 1),
-      })
-      return
-    } catch (e) {
-      if (e.name === 'AbortError') return
-    }
-  }
-  if (await copyText(text)) toast('Score and game link copied')
-  else {
+  const result = await shareScore(text, native)
+  if (result === 'copied') toast('Score and game link copied')
+  if (result === 'manual') {
     show(
       'Copy score',
       '<textarea readonly aria-label="Score with link"></textarea>' +
@@ -925,7 +949,16 @@ async function share(native) {
 async function card() {
   await document.fonts.ready
   const canvas = paintCard(document.createElement('canvas'), day, rows, practice)
-  download(canvas, 'wrong-hole-' + (practice ? 'practice' : day))
+  try {
+    await download(canvas, 'wrong-hole-' + (practice ? 'practice' : day))
+  } catch {
+    show(
+      'Your scorecard',
+      '<img class="score-png" alt="Wrong Hole scorecard" /><p>Press and hold or right-click the card to save it.</p>' +
+        primary('close', 'Done', 'check'),
+    )
+    $('.score-png').src = canvas.toDataURL('image/png')
+  }
 }
 let reviewing = false
 function returnToScore() {
@@ -955,6 +988,12 @@ function handle(key) {
   }
   if (key === 'stats') {
     stats()
+    return
+  }
+  if (key === 'continue') {
+    write(guideKey, true)
+    dialog.close()
+    pitch.focus({ preventScroll: true })
     return
   }
   if (key === 'close') {
@@ -1043,8 +1082,14 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]')
   if (b && !b.disabled) handle(b.dataset.act)
 })
+dialog.addEventListener('cancel', (e) => {
+  if (dialog.querySelector('[data-act="continue"]')) {
+    e.preventDefault()
+    handle('continue')
+  }
+})
 dialog.addEventListener('click', (e) => {
-  if (e.target === dialog) dialog.close()
+  if (e.target === dialog && !dialog.querySelector('[data-act="continue"]')) dialog.close()
 })
 window.addEventListener('hashchange', () => load())
 window.addEventListener('storage', (e) => {
