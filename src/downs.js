@@ -1,6 +1,10 @@
 import { clamp, GOAL } from './field.js?v=4'
 
 export const DRIVES = 5
+export const TD_POINTS = [50, 45, 40, 36, 33, 30, 28, 26]
+// Saved games predating this scoring system must replay under their original rules.
+export const CLASSIC_POINTS = [50, 48, 46, 44, 42, 40, 38, 36]
+export const touchdownPoints = (snap, table = TD_POINTS) => table[snap - 1]
 export const startDrive = (drive = 1) => ({
   drive,
   play: 1,
@@ -16,17 +20,18 @@ export const situationAt = (rows, round) => (round === 1 ? startDrive() : rows[r
 
 // The target is a fixed yard line until a conversion. Keep extra yards on
 // a conversion and keep goal-to-go even if a loss backs us outside the ten.
-export function advance(before, run) {
+export function advance(before, run, points = TD_POINTS) {
   if (run.reason === 'read') throw new Error('Still waiting for a cut')
   const { drive, play, ball: from, down, target, hash } = before
   const goal = run.goal
   const ball = goal ? 0 : from - run.yards
-  const first = !goal && ball <= target
-  const turnover = !goal && !first && down === 4
+  const fumble = !goal && run.reason === 'fumble'
+  const first = !goal && !fumble && ball <= target
+  const turnover = fumble || (!goal && !first && down === 4)
   let after,
     award = null
   if (goal || turnover) {
-    award = goal ? 50 - 2 * (play - 1) : Math.max(0, GOAL - ball)
+    award = goal ? touchdownPoints(play, points) : Math.max(0, GOAL - ball)
     after = drive === DRIVES ? null : startDrive(drive + 1)
   } else {
     after = {
@@ -39,5 +44,5 @@ export function advance(before, run) {
       lastLane: run.lane ?? run.spot.x,
     }
   }
-  return { before, after, first, goal, turnover, ball, award }
+  return { before, after, first, goal, turnover, fumble, ball, award }
 }

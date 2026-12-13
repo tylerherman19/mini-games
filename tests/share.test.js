@@ -1,34 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { driveMark, parseRoute, recap, shareMessage, sum } from '../src/season.js'
+import { advance, startDrive, TD_POINTS } from '../src/downs.js'
 import { paintCard, shareScore } from '../src/share.js'
 
 const day = '2026-12-12'
-const url = 'https://tylerherman19.github.io/mini-games/#drive/' + day + '/160'
-const rows = [
-  [[20], 50],
-  [[4, 8, 8], 46],
-  [[-3, 2, 0, 0], 0],
-  [[5, 5, 6, 2, 0, 0], 18],
-  [[3, 11, 6], 46],
-].flatMap(([values, score], i) =>
-  values.map((value, j) => ({
-    before: { drive: i + 1, play: j + 1 },
-    value,
-    award: j === values.length - 1 ? score : null,
-    goal: j === values.length - 1 && score > 20,
-  })),
-)
+const url = 'https://tylerherman19.github.io/mini-games/#drive/' + day + '/148'
+function makeDrive(values, i) {
+  let s = startDrive(i + 1)
+  return values.map((value) => {
+    const result = advance(s, { yards: value, goal: value === s.ball, spot: { x: 0 } })
+    s = result.after
+    return { ...result, value }
+  })
+}
+const rows = [[20], [4, 8, 8], [-3, 2, 0, 0], [5, 5, 6, 2, 0, 0], [3, 11, 6]].flatMap(makeDrive)
 
 test('a drive scores once, with net yards and every snap in its recap', () => {
   assert.equal(sum(rows.slice(0, 3)), 50)
-  assert.equal(sum(rows), 160)
-  assert.deepEqual(recap(rows), ['160 points', '3 TD · 77 yards · 17 snaps'])
+  assert.equal(sum(rows), 148)
+  assert.deepEqual(recap(rows), ['148 points', '3 TD · 77 yards · 17 snaps'])
   assert.deepEqual(recap([{ award: 1, value: 1 }]), ['1 point', '0 TD · 1 yard · 1 snap'])
 })
 
 test('challenge URLs validate the date and points, preserving just the date of old links', () => {
-  for (const target of [0, 1, 160, 250]) {
+  for (const target of [0, 1, 148, 250]) {
     assert.deepEqual(parseRoute('#drive/' + day + '/' + target, day), { day, target })
   }
   const archive = '2026-12-11'
@@ -44,7 +40,7 @@ test('challenge URLs validate the date and points, preserving just the date of o
 
 test('share text has five drive outcomes, a points challenge and the URL on its last line', () => {
   const text = shareMessage(day, rows, url)
-  assert.ok(text.includes('🟩🟧🟥🟥🟧  160/250'))
+  assert.ok(text.includes('🟩🟧🟥🟥🟧  148/250'))
   assert.match(text, /3 TD · 17 snaps/)
   assert.equal(text.split('\n').at(-1), url)
   const practice = shareMessage(day, rows, '/', true)
@@ -78,11 +74,11 @@ test('the card includes one tile per drive, including a zero-point stop', () => 
   )
   assert.deepEqual(
     labels.filter((t) => /^(TD|STOP) /.test(t)),
-    ['TD +50', 'TD +46', 'STOP +0', 'STOP +18', 'TD +46'],
+    ['TD +50', 'TD +40', 'STOP +0', 'STOP +18', 'TD +40'],
   )
   assert.ok(labels.includes('1 snap'))
   assert.ok(labels.includes('6 snaps'))
-  assert.ok(labels.includes('160 POINTS'))
+  assert.ok(labels.includes('148 POINTS'))
 })
 
 test('drive colors count all snaps, even when the down resets, and a stop always stays red', () => {
@@ -92,7 +88,7 @@ test('drive colors count all snaps, even when the down resets, and a stop always
     const row = {
       before: { play, down: ((play - 1) % 4) + 1 },
       goal: true,
-      award: 50 - 2 * (play - 1),
+      award: TD_POINTS[play - 1],
     }
     const mark = driveMark(row)
     assert.equal(mark.square, marks[play - 1])
@@ -107,29 +103,31 @@ test('drive colors count all snaps, even when the down resets, and a stop always
   assert.equal(colors.size, 5)
 })
 
-test('nine snaps and five touchdowns share as 242/250, only a perfect game is all green', () => {
+test('nine snaps can yield different totals, and only a perfect game is all green', () => {
   function game(plays) {
-    return plays.flatMap((count, i) =>
-      Array.from({ length: count }, (_, j) => ({
-        before: { drive: i + 1, play: j + 1 },
-        goal: j + 1 === count,
-        award: j + 1 === count ? 50 - 2 * j : null,
-        value: j + 1 === count ? 20 : 0,
-      })),
-    )
+    return plays.flatMap((count, i) => {
+      const yards = Array(count).fill(0)
+      if (count > 4) yards[3] = 10
+      yards[count - 1] = count > 4 ? 10 : 20
+      return makeDrive(yards, i)
+    })
   }
   const nine = game([1, 2, 1, 2, 3])
-  const link = url.replace('/160', '/242')
+  const link = url.replace('/148', '/230')
   assert.equal(
     shareMessage(day, nine, link),
-    ['Wrong Hole · Dec 12', '🟩🟨🟩🟨🟧  242/250', '5 TD · 9 snaps', link].join('\n'),
+    ['Wrong Hole · Dec 12', '🟩🟨🟩🟨🟧  230/250', '5 TD · 9 snaps', link].join('\n'),
   )
   assert.ok(
-    shareMessage(day, game([1, 1, 1, 1, 1]), url.replace('/160', '/250')).includes(
+    shareMessage(day, game([1, 1, 1, 1, 1]), url.replace('/148', '/250')).includes(
       '🟩🟩🟩🟩🟩  250/250',
     ),
   )
-  assert.ok(shareMessage(day, game([1, 1, 1, 1, 5]), link).includes('🟩🟩🟩🟩🟪  242/250'))
+  assert.ok(
+    shareMessage(day, game([1, 1, 1, 1, 5]), url.replace('/148', '/233')).includes(
+      '🟩🟩🟩🟩🟪  233/250',
+    ),
+  )
 })
 
 test('the phone share sheet gets the squares and one separate challenge URL, while Copy includes both', async () => {
@@ -142,7 +140,7 @@ test('the phone share sheet gets the squares and one separate challenge URL, whi
   }
   assert.equal(await shareScore(text, true, service), 'shared')
   assert.deepEqual(shared, [
-    { title: 'Wrong Hole', text: 'Wrong Hole · Dec 12\n🟩🟧🟥🟥🟧  160/250\n3 TD · 17 snaps', url },
+    { title: 'Wrong Hole', text: 'Wrong Hole · Dec 12\n🟩🟧🟥🟥🟧  148/250\n3 TD · 17 snaps', url },
   ])
   assert.deepEqual(copied, [])
   assert.equal(await shareScore(text, false, service), 'copied')

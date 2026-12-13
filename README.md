@@ -34,17 +34,25 @@ On a keyboard, focus the field after the snap. Aim with the arrows, hold Shift f
 
 ## Scores and sharing
 
-A touchdown earns **50 points** minus two per extra snap. A failed drive earns one point per net yard, with a minimum of zero. Points post at the end of each drive. The maximum score is 250.
+The fewer snaps you take to score, the more points you earn. Points post at the end of each drive. Five one-snap touchdowns earn a perfect **250**. A turnover earns one point per net yard gained on the drive, with a minimum of zero.
 
 Every square represents one drive. The scoreboard, shared message and downloadable card use the number of snaps across the entire drive, including snaps after a first down.
 
 | Result | Color | Points |
 | --- | --- | --- |
 | Touchdown on snap 1 | 🟩 Green | 50 |
-| Touchdown on snap 2 | 🟨 Yellow | 48 |
-| Touchdown on snap 3 | 🟧 Orange | 46 |
-| Touchdown on snap 4–8 | 🟪 Purple | 44–36 |
-| Turnover on downs | 🟥 Red | 0–19 |
+| Touchdown on snap 2 | 🟨 Yellow | 45 |
+| Touchdown on snap 3 | 🟧 Orange | 40 |
+| Touchdown on snap 4 | 🟪 Purple | 36 |
+| Touchdown on snap 5 | 🟪 Purple | 33 |
+| Touchdown on snap 6 | 🟪 Purple | 30 |
+| Touchdown on snap 7 | 🟪 Purple | 28 |
+| Touchdown on snap 8 | 🟪 Purple | 26 |
+| Turnover on downs or fumble | 🟥 Red | 0–19 |
+
+**Protect the ball.** Running head-on into two or more defenders at once gives the defense a 1 in 20 chance to force and recover a fumble. The drive ends immediately, even if you crossed the first-down line. Crossing the goal line first wins the touchdown. Each snap has a single roll based on the game, drive and snap number. Replays and reloads always show the same result.
+
+Games saved with at least one completed snap before this update keep their original scoring and tackle results. New daily and practice games use the table above.
 
 The daily game resets at midnight in America/Chicago. Older yardage-based records stay separate. Older challenge links still select their date without importing a yardage target.
 

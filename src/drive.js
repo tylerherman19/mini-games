@@ -1,9 +1,9 @@
 import { makeFront, fieldView } from './field.js?v=4'
-import { simulate, summarize } from './engine.js?v=4'
-import { randomFor, sum } from './season.js?v=5'
+import { simulate, summarize } from './engine.js?v=7'
+import { randomFor, sum } from './season.js?v=7'
 import { validRoute } from './route.js?v=4'
 import { configureDefense } from './defense.js?v=4'
-import { startDrive, advance, finished, DRIVES } from './downs.js?v=4'
+import { startDrive, advance, finished, DRIVES, TD_POINTS, CLASSIC_POINTS } from './downs.js?v=7'
 
 // Every drive gets its own opening call. Reserve the next opener so even
 // a change of possession never repeats the defense from the previous snap.
@@ -14,10 +14,14 @@ function callFor(seed, { drive, play }) {
   const offset = [0, a, b, c, 0, b, a, c][play - 1]
   return ((drive - 1 + offset) % 5) + 1
 }
-export function frontFor(seed, s) {
+export function frontFor(seed, s, classic = false) {
   const scheme = callFor(seed, s)
   const rand = randomFor('drive' + s.drive, seed, s.play)
   const front = configureDefense(makeFront(scheme, rand), s, rand)
+  // Independent of the defensive calls. The same snap has one roll across
+  // all reads, film, score reconstruction and retries, even in a pile-up.
+  front.fumbleRoll = classic ? 1 : randomFor('ball-security', seed, s.drive)(s.play)
+  front.tdPoints = classic ? CLASSIC_POINTS : TD_POINTS
   // Keep wideouts and their matchups in bounds on the short side.
   for (const p of [...front.red, ...front.blue]) {
     for (const key of ['start', 'mesh', 'finish']) {
@@ -30,7 +34,7 @@ export function frontFor(seed, s) {
   return Object.assign(front, { scheme, situation: s, view: fieldView(s) })
 }
 export function scorePlay(front, run, points) {
-  return { ...summarize(run, points), ...advance(front.situation, run) }
+  return { ...summarize(run, points), ...advance(front.situation, run, front.tdPoints) }
 }
 function validChanges(changes, view) {
   return (
@@ -59,14 +63,17 @@ export function pendingRun(front, pending) {
 // Reconstruct spots, downs and awards from player decisions. No saved
 // scoreboard, ball position or result is authoritative.
 export function restore(seed, save) {
-  const empty = { rows: [], phase: 'pre', draft: [] }
+  const empty = { rows: [], phase: 'pre', draft: [], classic: false }
   const routes = save?.routes
   if (!Array.isArray(routes) || routes.length > DRIVES * 8) return empty
+  // Unversioned games already underway keep their original scoring and
+  // possession sequence. Never introduce a turnover into a saved route.
+  const classic = routes.length > 0 && (save.rules === undefined || save.rules === 1)
   const rows = []
   let s = startDrive()
   for (const [i, points] of routes.entries()) {
     if (!s) return empty
-    const front = frontFor(seed, s)
+    const front = frontFor(seed, s, classic)
     const adjustments = save.changes?.[i] ?? []
     if (!validRoute(points, front.view) || !points.length || !validChanges(adjustments, front.view))
       return empty
@@ -85,13 +92,15 @@ export function restore(seed, save) {
           : 'pre'
   return {
     rows,
+    classic,
     phase,
     pending: phase === 'draw' ? save.pending : null,
     draft: phase === 'draw' && validRoute(save.draft, fieldView(s)) ? save.draft : [],
   }
 }
-export function saved(rows, phase, draft = [], pending = null) {
+export function saved(rows, phase, draft = [], pending = null, classic = false) {
   return {
+    rules: classic ? 1 : 2,
     routes: rows.map((row) => row.points),
     changes: rows.map((row) => row.adjustments || []),
     pending: phase === 'draw' ? pending : null,

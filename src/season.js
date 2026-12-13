@@ -97,10 +97,15 @@ export function driveMark(row) {
 export function shareMessage(day, rows, url, practice = false) {
   const squares = rows.map((r) => driveMark(r)?.square).join('')
   const touchdowns = rows.filter((r) => r.goal).length
+  const lost = rows.filter((r) => r.fumble).length
   return [
     'Wrong Hole · ' + (practice ? 'Practice' : pretty(day)),
     squares + '  ' + sum(rows) + '/250',
-    touchdowns + ' TD · ' + rows.length + ' snaps',
+    touchdowns +
+      ' TD · ' +
+      rows.length +
+      ' snaps' +
+      (lost ? ' · ' + lost + (lost === 1 ? ' fumble' : ' fumbles') : ''),
     url,
   ].join('\n')
 }

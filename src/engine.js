@@ -3,6 +3,7 @@ import { GOAL, FPS, START, clamp, mix, blend, distance, pathFor, ease, pos } fro
 
 // Fixed steps keep the same route reproducible on high and low refresh rate displays.
 const DT = 1 / FPS
+export const FUMBLE_ODDS = 20
 const length = (x, y) => Math.sqrt(x * x + y * y)
 function velocity(dx, dy, speed) {
   const factor = speed / (length(dx, dy) || 1)
@@ -120,6 +121,26 @@ function advanceRunner(runner, route, index, blue, t) {
   runner.y += runner.vy * DT
   return index
 }
+const reach = (d, level) => (d.locked ? 0.74 + 0.023 * level : 1.08 + 0.018 * level)
+
+// The first tackler stops the simulation. Count a second set of pads only
+// when the runner is driving into both and contact overlaps within 4 ticks.
+export function secondTackler(runner, hit, red, level) {
+  const speed = length(runner.vx, runner.vy)
+  const headOn = (d) =>
+    (d.x - runner.x) * runner.vx + (d.y - runner.y) * runner.vy >= 0.5 * speed * distance(d, runner)
+  if (speed <= 2.6 || !headOn(hit)) return
+  return red.find((d) => {
+    if (d === hit || distance(d, runner) > 1.5 || !headOn(d)) return false
+    const dx = d.x - runner.x,
+      dy = d.y - runner.y
+    const vx = runner.vx - d.vx,
+      vy = runner.vy - d.vy
+    const t = clamp((dx * vx + dy * vy) / (vx * vx + vy * vy || 1), 0, 4 * DT)
+    return length(dx - vx * t, dy - vy * t) <= reach(d, level)
+  })
+}
+
 // A read is offered once per level, just before contact with the next group.
 // A null adjustment means keep the exact path, including any corner already in progress.
 export const READ_AT = [1.15, 5.25]
@@ -173,10 +194,11 @@ export function simulate(
       break
     }
     for (const d of red) {
-      const reach = d.locked ? 0.74 + 0.023 * level : 1.08 + 0.018 * level
-      if (distance(d, runner) <= reach + (runner.rubTime > 0.25 ? 0.23 : 0)) {
-        hit = d
-        reason = d.locked ? 'traffic' : 'tackle'
+      if (distance(d, runner) <= reach(d, level) + (runner.rubTime > 0.25 ? 0.23 : 0)) {
+        const assist = secondTackler(runner, d, red, level)
+        hit = { num: d.num, role: d.role, locked: d.locked, assist: assist?.num }
+        reason =
+          assist && front.fumbleRoll < 1 / FUMBLE_ODDS ? 'fumble' : d.locked ? 'traffic' : 'tackle'
         break
       }
     }
@@ -209,7 +231,7 @@ export function simulate(
     toGain,
     yards,
     reason,
-    hit: hit ? { num: hit.num, role: hit.role, locked: hit.locked } : null,
+    hit,
     brushed: runner.brushed,
     stalled: runner.stalled,
     goal,
@@ -226,8 +248,12 @@ export const signed = (n) => (n > 0 ? '+' + n : String(n))
 export function summarize(run, points) {
   if (run.reason === 'read') throw new Error('A carry awaiting a decision cannot be scored')
   const { yards, goal, hit, brushed, stalled } = run
+  const fumble = run.reason === 'fumble'
   let detail
   if (goal) detail = 'You crossed the goal line.'
+  else if (fumble)
+    detail =
+      '#' + hit.num + ' and #' + hit.assist + ' knocked the ball loose. The defense recovered.'
   else if (hit) {
     const who = '#' + hit.num + ' (' + hit.role + ')'
     if (stalled)
@@ -246,17 +272,19 @@ export function summarize(run, points) {
   } else detail = 'The whistle ended the play after eight seconds.'
   return {
     value: yards,
-    grade: yards >= run.toGain ? 2 : yards >= 4 ? 1 : 0,
+    grade: fumble ? 0 : yards >= run.toGain ? 2 : yards >= 4 ? 1 : 0,
     stat: signed(yards) + ' yd',
-    title: goal
-      ? 'Touchdown!'
-      : yards >= run.toGain
-        ? 'First down'
-        : yards < 0
-          ? 'Stuffed'
-          : yards === 0
-            ? 'No gain'
-            : 'Tackled',
+    title: fumble
+      ? 'Fumble!'
+      : goal
+        ? 'Touchdown!'
+        : yards >= run.toGain
+          ? 'First down'
+          : yards < 0
+            ? 'Stuffed'
+            : yards === 0
+              ? 'No gain'
+              : 'Tackled',
     detail,
     points,
     adjustments: run.adjustments,
