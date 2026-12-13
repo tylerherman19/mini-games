@@ -1,6 +1,6 @@
-import { guideAt } from './reads.js'
-import { stadium, player, ball, label } from './stadium.js'
-import { screen, blend, ease, pathFor, START, GOAL, clamp } from './field.js?v=3'
+import { guideAt } from './reads.js?v=4'
+import { stadium, player, ball, label } from './stadium.js?v=4'
+import { standardField, blend, ease, pathFor, START, clamp } from './field.js?v=4'
 
 const lime = '#d0ff54',
   dark = '#0c2030',
@@ -37,11 +37,12 @@ function triangle(c, x, y, color, size = 7, angle = 0) {
   c.fill()
   c.restore()
 }
-function route(c, points, origin) {
+function route(c, points, origin, view) {
+  const screen = view.screen
   if (!points.length) return
-  const path = pathFor(points, origin).map(screen)
+  const path = pathFor(points, origin, view.ball).map(screen)
   const end = path.at(-1)
-  const sprint = points.at(-1).y < GOAL
+  const sprint = points.at(-1).y < view.ball
   if (sprint) {
     line(c, path.slice(-2), 4.5, '#113328b8', [6, 7])
     line(c, path.slice(-2), 2.5, white, [6, 7])
@@ -61,14 +62,14 @@ function route(c, points, origin) {
   }
   triangle(c, end.x, end.y - 6, lime, 7)
 }
-function showPlan(c, remaining, changed) {
+function showPlan(c, screen, remaining, changed) {
   const path = remaining.map(screen)
   line(c, path, 5, changed ? '#15272e70' : '#15272ecc', [6, 7])
   line(c, path, changed ? 2 : 3, changed ? '#ffffff77' : white, [6, 7])
   const last = path.at(-1)
   if (!changed) triangle(c, last.x, last.y - 6, white, 7)
 }
-function pursuit(c, red, arrows) {
+function pursuit(c, screen, red, arrows) {
   for (const [i, item] of arrows.entries()) {
     const h = screen(red[item.i])
     const dx = item.dx,
@@ -86,7 +87,7 @@ function pursuit(c, red, arrows) {
     triangle(c, tip.x, tip.y, '#ffac70', 5, Math.atan2(dy, dx) + Math.PI / 2)
   }
 }
-function drawRunnerMark(c, p, t, still) {
+function drawRunnerMark(c, screen, p, t, still) {
   const { x, y } = screen(p)
   const off = still ? 17 : 15
   ring(c, x, y + off, 19, 6, dark, 5)
@@ -96,14 +97,14 @@ function drawRunnerMark(c, p, t, still) {
     triangle(c, x + side * 26, y + Math.sin(4 * t) * 2, lime, 7, (-side * Math.PI) / 2)
   }
 }
-function defense(c, red, read) {
+function defense(c, screen, red, read) {
   // Anchor the scouting overlay above the helmets. Separate labels when a stunt
   // puts two defenders on the same shoulder.
   let tags = []
   red.forEach(({ meta: p, x, y }) => {
     const h = screen({ x, y }),
       w = p.role.length * 7 + 10
-    let ty = h.y - 32
+    let ty = Math.max(12, h.y - 32)
     while (tags.some((t) => Math.abs(t.x - h.x) < (w + t.w) / 2 + 1 && Math.abs(t.y - ty) < 15))
       ty -= 15
     tags.push({ x: h.x, y: ty, w })
@@ -140,7 +141,7 @@ function beforeRun(p, snap) {
     locked: snap > 0.67 && (p.kind === 'line' || (p.assignment != null && p.num >= 60)),
   }
 }
-function sprite(c, body, t, snap, stop, hit, goal) {
+function sprite(c, screen, body, t, snap, stop, hit, goal) {
   const p = body.meta,
     isHB = p.role === 'HB',
     isQB = p.role === 'QB',
@@ -246,7 +247,9 @@ export function paint(
   c.save()
   c.imageSmoothingEnabled = false
   c.lineCap = c.lineJoin = 'round'
-  stadium(c)
+  const view = front.view ?? standardField
+  const screen = view.screen
+  stadium(c, view)
   const bodies = (list, live) =>
     list.map((p, i) => (live ? { meta: p, ...live[i], live: true } : beforeRun(p, snap)))
   const blue = bodies(front.blue, frame?.blue),
@@ -256,13 +259,13 @@ export function paint(
   if (comparison?.length) line(c, comparison.map(screen), 3, '#ffdb89b0', [4, 6])
   if (frame && !stop && !read)
     line(c, guideAt(run, trail.length - 1).map(screen), 3, '#f7ffebb0', [4, 7])
-  if (frame && read) showPlan(c, run.remaining, points.length > 0)
+  if (frame && read) showPlan(c, screen, run.remaining, points.length > 0)
   if (trail.length) {
     const path = trail.map(screen)
     line(c, path, 5, '#072435aa')
     line(c, path, 3, lime)
   }
-  if (!stop && !read) drawRunnerMark(c, runner, t, !frame)
+  if (!stop && !read) drawRunnerMark(c, screen, runner, t, !frame)
   if (stop) {
     const h = screen(runner)
     line(
@@ -289,23 +292,35 @@ export function paint(
   const poseTime = frame && read ? frame.t : t
   for (const body of group) {
     if (frame && read && (!body.meta.team || body.y < runner.y - 1.5)) c.globalAlpha = 0.6
-    sprite(c, body, poseTime, snap, stop, run?.hit, run?.goal)
+    sprite(c, screen, body, poseTime, snap, stop, run?.hit, run?.goal)
     c.globalAlpha = 1
   }
-  if (frame && read) pursuit(c, red, arrows)
-  if (read) drawRunnerMark(c, runner, t, true)
-  sprite(c, runner, poseTime, snap, stop, run?.hit, run?.goal)
+  if (!scout && !frame && !points.length) {
+    for (const body of red) {
+      const h = screen(body)
+      if (front.shade?.num === body.meta.num) {
+        ring(c, h.x, h.y + 13, 15, 5, dark, 4)
+        ring(c, h.x, h.y + 13, 15, 5, '#ffbd54', 2)
+      }
+      if (!front.threats?.includes(body.meta.num)) continue
+      const offset = body.locked ? 31 : 27
+      triangle(c, h.x, h.y - offset + 1.6 * Math.sin(t * 4), '#ffbd54', 6, Math.PI)
+    }
+  }
+  if (frame && read) pursuit(c, screen, red, arrows)
+  if (read) drawRunnerMark(c, screen, runner, t, true)
+  sprite(c, screen, runner, poseTime, snap, stop, run?.hit, run?.goal)
   if (!frame && snap < 1) {
-    const snapOrigin = { x: 240, y: 320 }
+    const snapOrigin = screen({ x: 0, y: 0 })
     const q = screen(qb)
-    const hand = { x: q.x + (q.x < 240 ? 10 : -10), y: q.y - 4 }
+    const hand = { x: q.x + (q.x < snapOrigin.x ? 10 : -10), y: q.y - 4 }
     const pos =
       snap < 0.33
         ? blend(snapOrigin, hand, ease(snap / 0.33))
         : blend(hand, screen(runner), ease((snap - 0.43) / 0.57))
     ball(c, pos.x, pos.y, 'football', 1.08, snap * 6 + 1.45)
   }
-  if (scout) defense(c, red, read && !frame)
+  if (scout) defense(c, screen, red, read && !frame)
   if (read) {
     if (!frame && !points.length && !cursor && !finger) {
       const x = screen(START).x,
@@ -316,7 +331,7 @@ export function paint(
       c.fillRect(x + 53 + dx, y - 10, 118, 26)
       label(c, 'DRAG #26', x + 112 + dx, y + 5, 11, lime)
     }
-    route(c, points, frame?.runner || START)
+    route(c, points, frame?.runner || START, view)
     if (cursor) {
       const h = screen(cursor)
       line(c, [screen(points.at(-1) || frame?.runner || START), h], 2, white, [3, 4])

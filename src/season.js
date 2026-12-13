@@ -44,10 +44,10 @@ export function randomFor(id, day, round) {
   }
 }
 export function parseRoute(hash, today) {
-  const [name, d, invite] = hash.slice(1).split('/')
+  const [name, d, invite, extra] = hash.slice(1).split('/')
 
   const valid =
-    name === 'hole' &&
+    (name === 'drive' || name === 'hole') &&
     /^\d{4}-\d{2}-\d{2}$/.test(d) &&
     d <= '9999-12-31' &&
     d >= '2026-01-01' &&
@@ -59,26 +59,40 @@ export function parseRoute(hash, today) {
 
   return {
     day,
-    target: valid && /^-?\d{1,3}$/.test(invite) && target >= -35 && target <= 100 ? target : null,
+    // Old links still select their day, but their scores were in yards.
+    target:
+      valid && name === 'drive' && extra === undefined && /^\d{1,3}$/.test(invite) && target <= 250
+        ? target
+        : null,
   }
 }
-export const sum = (rows) => rows.reduce((n, r) => n + r.value, 0)
+export const sum = (rows) => rows.reduce((n, r) => n + (r.award ?? 0), 0)
 export function recap(rows) {
-  const n = sum(rows)
-  const best = Math.max(...rows.map((r) => r.value))
+  const points = sum(rows)
+  const touchdowns = rows.filter((r) => r.goal).length
+  const yards = rows.reduce((n, r) => n + r.value, 0)
   return [
-    n + (Math.abs(n) === 1 ? ' yard' : ' yards'),
-    (n / rows.length).toFixed(1) + ' per carry · Longest run ' + best + ' yd',
+    points + (points === 1 ? ' point' : ' points'),
+    touchdowns +
+      ' TD · ' +
+      yards +
+      (Math.abs(yards) === 1 ? ' yard' : ' yards') +
+      ' · ' +
+      rows.length +
+      (rows.length === 1 ? ' snap' : ' snaps'),
   ]
 }
 export function shareMessage(day, rows, url, practice = false) {
   const [headline, detail] = recap(rows)
-  const squares = rows.map((r) => ['🟥', '🟨', '🟩'][r.grade]).join('')
+  const squares = rows
+    .filter((r) => r.award != null)
+    .map((r) => (r.goal ? '🟩' : '🟥'))
+    .join('')
   return [
     'Wrong Hole · ' + (practice ? 'Practice' : pretty(day)),
-    squares,
-    headline + ' · ' + detail,
-    practice ? '' : 'Can you beat my five carries?',
+    squares + '  ' + headline,
+    detail,
+    practice ? '' : 'Five drives from the 20. Can you beat me?',
     url,
   ]
     .filter(Boolean)

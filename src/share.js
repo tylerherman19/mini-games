@@ -1,17 +1,17 @@
 import { player } from './players.js'
 import { paintIcon } from './ui.js'
-import { pretty, recap } from './season.js'
+import { pretty, recap } from './season.js?v=4'
 
 export function paintCard(canvas, day, rows, practice) {
   const c = canvas.getContext('2d')
   canvas.width = 1080
   canvas.height = 816
   const [score, detail] = recap(rows)
-  const text = (str, x, y, font, color, align = 'left') => {
+  const text = (str, x, y, font, color, align = 'left', maxWidth = canvas.width) => {
     c.font = font
     c.textAlign = align
     c.fillStyle = color
-    c.fillText(str, x, y)
+    c.fillText(str, x, y, maxWidth)
   }
   const rect = (x, y, w, h, color) => {
     c.fillStyle = color
@@ -28,8 +28,8 @@ export function paintCard(canvas, day, rows, practice) {
     c.beginPath()
     c.moveTo(740 + i * 92, 141)
     c.lineTo(810 + i * 92, 141)
-    c.lineTo(658 + i * 92, 514)
-    c.lineTo(588 + i * 92, 514)
+    c.lineTo(658 + i * 92, 494)
+    c.lineTo(588 + i * 92, 494)
     c.fill()
   }
   paintIcon(c, 'hole', 58, 43, 5)
@@ -43,21 +43,32 @@ export function paintCard(canvas, day, rows, practice) {
     'right',
   )
   rect(55, 134, 970, 2, '#27354b')
-  text('FIVE CARRIES', 52, 236, 'italic 800 92px Barlow', white)
+  text('FIVE DRIVES', 52, 230, 'italic 800 88px Barlow', white)
   c.font = 'italic 800 150px Barlow'
   const size = Math.min(150, Math.floor((706 * 150) / c.measureText(score.toUpperCase()).width))
-  text(score.toUpperCase(), 52, 394, 'italic 800 ' + size + 'px Barlow', accent)
-  text(detail, 59, 472, '500 38px Archivo', white)
+  text(score.toUpperCase(), 52, 380, 'italic 800 ' + size + 'px Barlow', accent)
+  text(detail, 59, 459, '500 38px Archivo', white)
   player(c, 903, 448, { face: 'right', scale: 6.9, pose: 'run', phase: 1.39, num: 26, ball: true })
-  rows.forEach((r, i) => {
-    const x = 56 + i * 196
-    const color = ['#ff867f', '#ffcc5c', accent][r.grade]
-    rect(x, 533, 181, 143, '#1b2435')
-    text('RUN ' + (i + 1), x + 90, 582, '700 30px Archivo', gray, 'center')
-    text(r.stat.toUpperCase(), x + 90, 644, '700 50px Barlow', white, 'center')
+  for (const r of rows) {
+    if (r.award == null) continue
+    const { drive, play } = r.before
+    const x = 56 + (drive - 1) * 196
+    const color = r.goal ? accent : '#ff928a'
+    rect(x, 511, 181, 165, '#1b2435')
+    text('DRIVE ' + drive, x + 90, 553, '700 27px Archivo', gray, 'center')
+    text(
+      (r.goal ? 'TD +' : 'STOP +') + r.award,
+      x + 90,
+      611,
+      '700 46px Barlow',
+      color,
+      'center',
+      162,
+    )
+    text(play + (play === 1 ? ' snap' : ' snaps'), x + 90, 653, '500 26px Archivo', white, 'center')
     rect(x, 676, 181, 10, color)
-  })
-  text('CAN YOU BEAT IT?', 58, 767, 'italic 800 48px Barlow', white)
+  }
+  text(practice ? 'PLAY THE DAILY' : 'CAN YOU BEAT IT?', 58, 767, 'italic 800 48px Barlow', white)
   text('tylerherman19.github.io/mini-games', 1024, 763, '500 28px Archivo', gray, 'right')
   return canvas
 }

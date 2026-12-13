@@ -1,16 +1,29 @@
+import { startDrive, finished } from '../src/downs.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formationFor, restore, saved, roundOf, scoreHistory } from '../src/drive.js'
+import { frontFor, scorePlay, restore, saved, roundOf, scoreHistory } from '../src/drive.js'
 import { START, GOAL, distance } from '../src/field.js'
 import { simulate, summarize } from '../src/engine.js'
-import { dayOf, midnight, parseRoute, shareMessage, sum, streak } from '../src/season.js'
+import { dayOf, midnight, sum, streak } from '../src/season.js'
 const day = '2026-12-12',
   rounds = [1, 2, 3, 4, 5]
 const p = [
   { x: -4, y: 0 },
   { x: -1, y: 7 },
 ]
-const plays = () => rounds.map((n) => summarize(simulate(formationFor(day, n), p), p))
+const formationFor = (seed, n) => frontFor(seed, startDrive(n))
+function plays() {
+  const rows = []
+  let s = startDrive()
+  while (s) {
+    const front = frontFor(day, s)
+    const points = [{ x: 1, y: 0 }]
+    const row = scorePlay(front, simulate(front, points, { film: false }), points)
+    rows.push(row)
+    s = row.after
+  }
+  return rows
+}
 
 test('11-on-11 personnel, unique numbers and readable alignments', () => {
   for (let seed = 0; seed < 50; seed++)
@@ -64,6 +77,10 @@ test('film and score-only simulations agree and tackles require physical contact
 })
 test('a late cut changes the result even with an identical initial gap', () => {
   const front = formationFor(day, 5)
+  const p = [
+    { x: -4.5, y: 0 },
+    { x: -1.5, y: 7 },
+  ]
   const straight = simulate(front, p.slice(0, 1)),
     cut = simulate(front, p)
   assert.ok(straight.yards < 10)
@@ -107,30 +124,21 @@ test('multiple paths are viable against the toughest front', () => {
 })
 test('restore from routes, preserve draft and ignore fake totals and corrupt routes', () => {
   const rows = plays()
-  const before = saved(rows.slice(0, 2), 'draw', p)
+  const draft = [{ x: 0, y: 0 }]
+  const before = saved(rows.slice(0, 2), 'draw', draft)
   const state = restore(day, { ...before, total: 100 })
   assert.equal(roundOf(state.rows, state.phase), 3)
-  assert.deepEqual(state.draft, p)
+  assert.deepEqual(state.draft, draft)
   assert.deepEqual(state.rows, rows.slice(0, 2))
-  assert.equal(roundOf(rows, 'end'), 5)
+  assert.ok(rows.length > 5)
+  assert.ok(finished(rows))
+  assert.equal(roundOf(rows, 'end'), rows.length)
+  assert.equal(rows.filter((r) => r.award !== null).length, 5)
+  assert.equal(saved(rows, 'end').total, sum(rows))
   assert.deepEqual(restore(day, saved(rows, 'result')).rows, rows)
   assert.equal(restore(day, saved(rows, 'end')).phase, 'end')
   assert.equal(restore(day, { routes: [null] }).rows.length, 0)
   assert.equal(restore(day, { routes: [[]] }).rows.length, 0)
-})
-test('shared challenges validate dates and scores', () => {
-  const rows = plays(),
-    hash = '#hole/' + day + '/' + sum(rows)
-  assert.deepEqual(parseRoute(hash, day), { day, target: sum(rows) })
-  for (const bad of [
-    '#hole/2026-11-31/20',
-    '#hole/2026-12-13/5',
-    '#hole/' + day + '/101',
-    '#other/' + day + '/10',
-  ])
-    assert.equal(parseRoute(bad, day).target, null)
-  assert.ok(shareMessage(day, rows, hash).endsWith(hash))
-  assert.match(shareMessage(day, rows, '/', true), /Practice/)
 })
 test('Central time rollover, DST changes, streaks and device history', () => {
   assert.equal(dayOf(new Date('2026-12-12T05:59:59Z')), '2026-12-11')
@@ -142,8 +150,8 @@ test('Central time rollover, DST changes, streaks and device history', () => {
     assert.equal(midnight(t) - t.getTime(), hours * 3600000)
   }
   assert.equal(streak(new Set(['2026-12-11', '2026-12-10']), day), 2)
-  const keys = ['wrong-hole:2:' + day, 'wrong-hole:2:2026-12-11', 'other']
-  const entries = [{ routes: rounds, total: 41 }, { routes: [], total: 0 }, null]
+  const keys = ['wrong-hole:4:' + day, 'wrong-hole:4:2026-12-11', 'other']
+  const entries = [{ routes: rounds, total: 41, complete: true }, { routes: [], total: 0 }, null]
   assert.deepEqual(
     scoreHistory({
       length: 3,

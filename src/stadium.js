@@ -1,14 +1,25 @@
 import { ink, white, rect, block } from './players.js'
-import { EDGE, screen } from './field.js'
+import { EDGE, standardField } from './field.js?v=4'
 export { label, player, ball } from './players.js'
 
 // 480 × 448. All yard lines, markings, and sideline equipment use the
 // exact same trapezoid as the players. Positive yardage runs toward the goal.
 const W = 480,
   H = 448
-const py = (y) => screen({ x: 0, y }).y
-const px = (x, y) => Math.round(screen({ x, y }).x)
-const left = (row) => px(-EDGE, (py(0) - row) / (py(0) - py(1)))
+// Field markings use the opponent's yard line, while the players' positions
+// are relative to this snap. Offset the hash so the field stays centered.
+function markings(view) {
+  const at = (yards) => Math.round(view.goal + yards * view.step)
+  const xAt = (x, row) =>
+    Math.round(
+      view.screen({
+        x: x - view.hash,
+        y: (view.line - row) / view.step,
+      }).x,
+    )
+  const left = (row) => xAt(-EDGE, row)
+  return { ...view, at, xAt, left, goal: at(0), line: at(view.ball) }
+}
 const paint = '#f6fff2'
 const navy = '#0a1c41'
 const gold = '#ffbd28'
@@ -192,7 +203,8 @@ const letters = {
     '111111',
   ],
 }
-function endZone(c) {
+function endZone(c, goal) {
+  const top = Math.round((goal + 27) / 2) - 10
   const runs = []
   let x = 0
   for (const ch of 'WRONG HOLE') {
@@ -214,19 +226,27 @@ function endZone(c) {
     [0, 0, white],
   ]) {
     for (const [a, b, w] of runs)
-      rect(c, dx + a - border, 33 + b - border + offset, w + border * 2, 2 + border * 2, col)
+      rect(c, dx + a - border, top + b - border + offset, w + border * 2, 2 + border * 2, col)
   }
   // Painted wings on either side of the lettering.
   for (const side of [-1, 1]) {
     for (let j = 0; j < 3; j++) {
       const len = 33 - j * 5
       const u = 141 + j * 2
-      rect(c, 240 + side * u - (side < 0 ? len : 0), 36 + j * 5, len, 3, j === 1 ? white : gold)
+      rect(
+        c,
+        240 + side * u - (side < 0 ? len : 0),
+        top + 3 + j * 5,
+        len,
+        3,
+        j === 1 ? white : gold,
+      )
     }
   }
 }
 
-function grass(c) {
+function grass(c, field) {
+  const { goal, step, left, xAt, at, target, line } = field
   const rng = noise(523)
   // A darker apron recedes along the sidelines.
   for (let row = 27; row < H; row++) {
@@ -237,71 +257,88 @@ function grass(c) {
       rect(c, e - 24, row, 2, 1, '#d8eee67a')
       rect(c, W - e + 22, row, 2, 1, '#d8eee67a')
     }
-    const band = Math.floor((row - py(20)) / 65)
-    const grass = band % 2 ? '#218f54' : '#249b58'
-    rect(c, e, row, W - e * 2, 1, row < 60 ? '#164dbc' : grass)
-    if (row % 13 === 0) rect(c, e, row, W - e * 2, 1, '#0b66371a')
+    const band = Math.floor((row - goal) / (step * 5))
+    rect(c, e, row, W - e * 2, 1, row < goal ? '#164dbc' : band % 2 ? '#218f54' : '#249b58')
+    if (row < goal) {
+      // Diagonal paint shows more of the end zone as the offense closes in.
+      for (let j = e - 44 + ((goal - row) % 44); j < W - e; j += 44) {
+        const start = Math.max(j, e)
+        const width = Math.min(j + 18, W - e) - start
+        if (width > 0) rect(c, start, row, width, 1, '#1954c8')
+      }
+    }
     rect(c, e - 5, row, 6, 1, paint)
     rect(c, W - e - 1, row, 6, 1, paint)
     rect(c, e - 6, row, 1, 1, '#9bbdb0')
     rect(c, W - e + 5, row, 1, 1, '#9bbdb0')
   }
   rect(c, left(27) - 5, 27, W - 2 * left(27) + 10, 2, paint)
-  endZone(c)
-  for (let y = 20; y >= -9; y--) {
-    const row = py(y),
+  // On short fields the deep defenders can line up over the lettering.
+  // Muted paint keeps their helmets and jersey numbers easy to pick out.
+  c.save()
+  if (field.ball <= 12) c.globalAlpha = 0.66
+  endZone(c, goal)
+  c.restore()
+  for (let yards = 0; at(yards) < H + 24; yards++) {
+    const row = at(yards),
       e = left(row)
-    if (y % 5 === 0) {
-      rect(c, e, row - 1, W - e * 2, y === 20 ? 4 : 2, y === 20 ? paint : '#e5fff0bc')
+    if (yards % 5 === 0) {
+      rect(c, e, row - 1, W - e * 2, yards === 0 ? 4 : 2, yards === 0 ? paint : '#e5fff0bc')
+      if (yards && yards % 10 === 0)
+        for (const side of [-1, 1]) numeral(c, xAt(side * 10.65, row), row, side, yards)
     } else {
       for (const s of [-1, 1]) {
-        const edge = px(s * EDGE, y)
+        const edge = xAt(s * EDGE, row)
         rect(c, edge + (s === 1 ? -13 : 3), row, 10, 2, '#eefff2d4')
-        const x = px(s * 3.06, y)
-        rect(c, x - 5, row, y >= 10 ? 10 : 11, 2, '#eefff2ce')
+        const x = xAt(s * 3.06, row)
+        rect(c, x - 5, row, 10, 2, '#eefff2ce')
       }
     }
   }
-  for (const y of [10, 0]) {
-    const e = left(py(y))
-    rect(c, e, py(y) - 2, W - 2 * e, 5, y ? '#8f6b2233' : '#0c328a44')
-    rect(c, e, py(y) - 1, W - 2 * e, 3, y ? '#ffd145' : '#2462f4')
-    rect(c, e, py(y) - 1, W - 2 * e, 1, y ? '#ffe479' : '#5084fe')
-    for (const s of [-1, 1]) numeral(c, s, y)
-  }
+  stripe(c, left(line), line, '#0c328a66', '#2462f4', '#619dff')
+  if (target) stripe(c, left(at(target)), at(target), '#8f6b2266', '#ffd145', '#ffe479')
   for (let i = 0; i < 14200; i++) {
     const row = Math.floor(29 + rng() * (H - 29)),
       edge = left(row)
     const x = Math.floor(edge + rng() * (W - 2 * edge - 2))
     const bright = rng() < 0.41
     rect(c, x, row, 1 + Math.floor(rng() * 3), 1, bright ? '#e8ffbb1f' : '#0120281b')
-    if (i % 12 === 0 && row > 60) rect(c, x + 1, row + 1, 1, 1, bright ? '#e1ffe51e' : '#0837211b')
+    if (i % 12 === 0 && row > goal)
+      rect(c, x + 1, row + 1, 1, 1, bright ? '#e1ffe51e' : '#0837211b')
   }
+}
+
+function stripe(c, e, row, shadow, color, shine) {
+  rect(c, e, row - 2, W - 2 * e, 5, shadow)
+  rect(c, e, row - 1, W - 2 * e, 3, color)
+  rect(c, e, row - 1, W - 2 * e, 1, shine)
 }
 
 const digits = [
   ['01110', '11111', '11011', '11011', '11011', '11011', '11011', '11111', '01110'],
   ['00110', '01110', '11110', '00110', '00110', '00110', '00110', '11111', '11111'],
   ['11110', '11111', '00011', '00011', '01111', '11110', '11000', '11111', '11111'],
+  ['11110', '11111', '00011', '00011', '01110', '00011', '00011', '11111', '11110'],
+  ['11011', '11011', '11011', '11011', '11111', '11111', '00011', '00011', '00011'],
+  ['11111', '11111', '11000', '11110', '11111', '00011', '00011', '11111', '11110'],
 ]
-function numeral(c, side, y) {
-  const x = px(side * 10.65, y),
-    row = py(y)
+function digit(c, n, x, y, w, h, color) {
+  digits[n].forEach((line, i) => {
+    for (const m of line.matchAll(/1+/g))
+      rect(c, x + m.index * w, y + i * h, m[0].length * w, h, color)
+  })
+}
+function numeral(c, x, row, side, yards) {
   c.save()
   c.translate(x, row)
   c.rotate((-side * Math.PI) / 2)
-  const short = y === 10 ? 2 : 3
-  for (const [n, dx] of [
-    [y === 10 ? 1 : 2, -20],
-    [0, 5],
-  ]) {
-    digits[n].forEach((line, i) => {
-      for (const m of line.matchAll(/1+/g))
-        rect(c, dx + m.index * 3, (i - 4.5) * short, m[0].length * 3, short, '#e7f9e9d6')
-    })
-  }
+  const short = row < 240 ? 2 : 3
+  digit(c, Math.min(yards, 100 - yards) / 10, -20, -4.5 * short, 3, short, '#e7f9e9d6')
+  digit(c, 0, 5, -4.5 * short, 3, short, '#e7f9e9d6')
   c.restore()
-  for (let j = 0; j < 5; j++) rect(c, x - j, row - 31 + j, 2 * j + 1, 1, '#ebfbe9cb')
+  const dir = Math.sign(50 - yards)
+  if (dir)
+    for (let j = 0; j < 5; j++) rect(c, x - j, row - dir * (31 - j), 2 * j + 1, 1, '#ebfbe9cb')
 }
 
 function crew(c, x, y, role, seed) {
@@ -345,20 +382,32 @@ function chain(c, x, y) {
   block(c, x - 5, y - 28, 11, 11, '#ff701d', 3)
   block(c, x - 2, y - 25, 5, 5, ink, 1)
 }
-function sideline(c) {
+function downBox(c, x, y, down) {
+  block(c, x - 10, y - 14, 20, 28, ink, 2)
+  block(c, x - 9, y - 13, 18, 26, '#ff7022', 2)
+  rect(c, x - 7, y - 11, 14, 22, ink)
+  digit(c, down, x - 5, y - 9, 2, 2, '#ffb542')
+  for (let i = 0; i < 6; i++) rect(c, x + 9 + i, y - 5 + i, 1, 11 - i * 2, '#ff7022')
+}
+
+function sideline(c, { left, goal, target, line, at, down }) {
+  // The chains stay anchored at the start of the series, even after a loss.
+  // Once the goal becomes the line to gain, only the down box remains.
+  const top = at(target),
+    bottom = at(target + 10)
   for (const s of [-1, 1]) {
     const x = (row, offset) => (s === -1 ? left(row) - offset : W - left(row) + offset)
     // Orange pylons and their shadows.
-    const p = x(60, 3)
-    rect(c, p - 4, 61, 11, 2, '#1b374488')
-    rect(c, p - 3, 49, 7, 13, ink)
-    rect(c, p - 2, 50, 5, 11, '#ff5413')
-    rect(c, p - 2, 50, 2, 11, '#ff923c')
-    rect(c, p - 2, 50, 5, 2, '#ffcb83')
+    const p = x(goal, 3)
+    rect(c, p - 4, goal + 1, 11, 2, '#1b374488')
+    rect(c, p - 3, goal - 11, 7, 13, ink)
+    rect(c, p - 2, goal - 10, 5, 11, '#ff5413')
+    rect(c, p - 2, goal - 10, 2, 11, '#ff923c')
+    rect(c, p - 2, goal - 10, 5, 2, '#ffcb83')
 
     for (const row of [62, 86, 111, 163]) {
       const cx = x(row, 34)
-      if (cx > 0 && cx < W) crew(c, cx, row, s < 0 ? 'blue' : 'red', row)
+      if (cx > 5 && cx < W - 5) crew(c, cx, row, s < 0 ? 'blue' : 'red', row)
     }
     for (const [row, role] of [
       [87, 'ref'],
@@ -368,12 +417,14 @@ function sideline(c) {
       [282, 'ref'],
       [333, 'ref'],
     ]) {
-      if (s === 1 && row === 186) continue
-      if (s === 1 && row === 333) continue
-      crew(c, x(row, row >= 280 ? 12 : 16), row, role, row + (s + 1))
+      if (s < 0 && row > line - 17 && row < line + 40) continue
+      if (s > 0 && target && row >= top - 31 && row <= bottom + 25) continue
+      const cx = x(row, left(row) < 24 ? 12 : 16)
+      if (cx > 5 && cx < W - 5) crew(c, cx, row, role, row + (s + 1))
     }
     // Sideline water coolers.
     const k = x(136, 31)
+    if (k < 4 || k > W - 4) continue
     rect(c, k - 6, 122, 12, 15, navy)
     rect(c, k - 5, 123, 10, 13, '#f05e23')
     rect(c, k - 6, 121, 12, 3, white)
@@ -381,28 +432,36 @@ function sideline(c) {
     rect(c, k - 4, 137, 2, 4, navy)
     rect(c, k + 3, 137, 2, 4, navy)
   }
-  for (let row = py(10); row <= py(0); row += 3) rect(c, W - left(row) + 12, row, 2, 2, '#dfae49')
-  chain(c, W - left(py(10)) + 13, py(10))
-  chain(c, W - left(py(0)) + 13, py(0))
+  downBox(c, left(line) - 10, line, down)
+  if (target) {
+    const chainX = (row) => Math.min(W - 7, W - left(row) + 13)
+    for (let row = top; row <= bottom; row += 3) rect(c, chainX(row) - 1, row, 2, 2, '#dfae49')
+    chain(c, chainX(top), top)
+    chain(c, chainX(bottom), bottom)
+  }
 }
 
-function paintStadium(c) {
+function paintStadium(c, view) {
+  const field = markings(view)
   c.save()
   stands(c)
-  grass(c)
-  sideline(c)
+  grass(c, field)
+  sideline(c, field)
   c.restore()
 }
 
-let background
-export function stadium(ctx) {
+let background, cachedView
+export function stadium(ctx, view = standardField) {
   if (!background) {
     if (typeof document !== 'undefined') background = document.createElement('canvas')
     else if (typeof OffscreenCanvas !== 'undefined') background = new OffscreenCanvas(W, H)
-    else return paintStadium(ctx)
+    else return paintStadium(ctx, view)
     background.width = W
     background.height = H
-    paintStadium(background.getContext('2d'))
+  }
+  if (cachedView !== view) {
+    paintStadium(background.getContext('2d'), view)
+    cachedView = view
   }
   ctx.drawImage(background, 0, 0)
 }

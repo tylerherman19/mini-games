@@ -2,21 +2,39 @@
 
 [Play the daily challenge](https://tylerherman19.github.io/mini-games/)
 
-You get five carries, each starting at the opponent’s 20. The total is net rushing yards, with a maximum of 100. Everyone gets the same five defensive looks each day. The game resets at midnight in America/Chicago.
+You have five drives from the opponent’s 20. You get four downs to reach the gold line at the 10. A four-yard gain on first down gives you 2nd & 6 at the 16. If the next run goes eight yards, you have 1st & Goal at the 8. Score or miss on fourth down and the next drive starts at the 20.
 
-## Three reads on each carry
+The blue line marks the new spot. The down box moves with it, while the chains stay put until you earn a first down. The ball stays on the side you ran to, up to the nearest hash. A loss can push you back beyond the 20. A tackle just short of the line to gain stays short.
+
+## What changes on each play
+
+Each drive opens with a different defensive call. The rest of the calls rotate in a daily order, with a different look on every consecutive snap. Orange arrows mark the main threats. After a run, look for the safety with the orange ring. He shifts toward the gap you attacked on the last snap. A cut away from him can open up the field.
+
+| Drive | Opening call | What to watch |
+| --- | --- | --- |
+| 1 | 4–3 Over · Slant | The tackles crash to one side. Look for daylight behind them. |
+| 2 | 3–4 Odd · Edge contain | The outside linebackers widen. Try a crease inside. |
+| 3 | 4–2–5 Nickel · Blitz | #24 attacks the backfield while #31 rolls down. |
+| 4 | 4–3 Under · Tackle twist | #99 loops inside as the tackle crosses him. Watch the backside linebacker. |
+| 5 | 5–2 Bear · Pinch | Three rushers squeeze the middle. Get outside the guards. |
+
+The pressure meter increases each drive. Blocks last less time and defenders react faster. On fourth down and with two or fewer yards to go, the defense crowds the line. **Read D** labels defenders and shows the push of the defensive line at the handoff.
+
+## Up to three reads on each carry
 
 1. **Defensive line** — Snap the ball. At the handoff, tap a gap or drag from #26 to plan your whole run. Tap again for each extra bend. White dashes show the sprint after the last cut.
 2. **Linebackers** — Get through the line and the play pauses. Orange arrows show how unblocked defenders just moved. Choose **Keep route** to follow the white dashes, or tap open grass or drag from #26 to redraw the remaining path. Choose **Run new route** to commit.
 3. **Secondary** — Reach open field for one last chance to change direction as the safeties close in. A tackle at any point ends the carry.
 
-Each pause preserves every player's position and momentum. A sharp cut costs speed. Move white points to edit bends, drag the lime line to insert a cut, or reset to the plan you arrived with. A replay button lets you review the previous section before deciding. Your first scored carry is locked, and you can then test a different route against that same defense.
+Short fields skip reads that would fall too close to the end zone. Each pause preserves every player's position and momentum. A sharp cut costs speed. Move white points to edit bends, drag the lime line to insert a cut, or reset to the plan you arrived with. A replay button lets you review the previous section before deciding. Your first scored carry is locked, and you can then test a different route against that same defense.
 
 On a keyboard, focus the field after the snap. Aim with the arrows, hold Shift for smaller adjustments, and press Enter to place each cut. Z undoes the previous action and Escape clears the path.
 
-The five fronts are 4–3 Over, 3–4 Odd, 4–2–5 Nickel, 4–3 Under and 5–2 Bear. **Read D** labels defenders and shows the push of the defensive line at the handoff. Blue is the line of scrimmage. Gold is 10 yards.
-
 ## Scores and sharing
+
+A touchdown earns **50 points** minus two per extra snap. A failed drive earns one point per net yard, with a minimum of zero. Points post at the end of each drive. The maximum score is 250.
+
+The daily game resets at midnight in America/Chicago. Older yardage-based records stay separate. Older challenge links still select their date without importing a yardage target.
 
 Share a link to the same daily challenge, copy your result or download a scorecard. Practice generates new looks and stays out of daily stats. Saved routes and streaks are local to this browser. Challenge scores are friendly targets supplied by the sender. No account, online leaderboard or server-side verification is required.
 
@@ -26,6 +44,6 @@ The site uses static HTML, CSS, JavaScript modules and canvas. The artwork and a
 
 Run `python3 -m http.server 8000` at the repository root and visit [localhost](http://localhost:8000/). Run `npm test` with Node 22 or later. No build or dependency installation is needed.
 
-The field and editor use yard coordinates. The same smoothed path feeds the preview and the fixed 60 Hz simulation. The game saves the first path, each committed decision, and any unfinished drawing. A reload reconstructs the most recent pause or the full replay. Existing single-route scores replay unchanged. The five-front tests check assignments, route editing, deterministic contact and scoring, progression over a sample of seeded looks and multiple touchdown paths on the final front.
+The field and editor use yard coordinates. The same smoothed path feeds the preview and the fixed 60 Hz simulation. The game saves the first path, each committed decision, and any unfinished drawing. A reload reconstructs the most recent pause or the full replay. Tests cover the field projection, defensive assignments, route changes, tackle and first-down spots, drive progression, difficulty and score sharing.
 
 GitHub Pages serves the root of the gh-pages branch. Keep it synchronized with main for releases.

@@ -1,27 +1,53 @@
-import { makeFront } from './field.js?v=3'
-import { simulate, summarize } from './engine.js?v=3'
-import { randomFor } from './season.js'
-import { validRoute } from './route.js?v=3'
+import { makeFront, fieldView } from './field.js?v=4'
+import { simulate, summarize } from './engine.js?v=4'
+import { randomFor, sum } from './season.js?v=4'
+import { validRoute } from './route.js?v=4'
+import { configureDefense } from './defense.js?v=4'
+import { startDrive, advance, finished, DRIVES } from './downs.js?v=4'
 
-// Only store player inputs. Rebuild the film and yardage from those inputs on reload.
-export const formationFor = (seed, n) => makeFront(n, randomFor('hole', seed, n))
-function validChanges(changes) {
+// Every drive gets its own opening call. Reserve the next opener so even
+// a change of possession never repeats the defense from the previous snap.
+function callFor(seed, { drive, play }) {
+  const rand = randomFor('calls', seed, drive)
+  const choices = [2, 3, 4].sort((a, b) => rand(a) - rand(b) || a - b)
+  const [a, b, c] = choices
+  const offset = [0, a, b, c, 0, b, a, c][play - 1]
+  return ((drive - 1 + offset) % 5) + 1
+}
+export function frontFor(seed, s) {
+  const scheme = callFor(seed, s)
+  const rand = randomFor('drive' + s.drive, seed, s.play)
+  const front = configureDefense(makeFront(scheme, rand), s, rand)
+  // Keep wideouts and their matchups in bounds on the short side.
+  for (const p of [...front.red, ...front.blue]) {
+    for (const key of ['start', 'mesh', 'finish']) {
+      const point = p[key]
+      if (!point || Math.abs(point.x) <= 8 || point.x * s.hash <= 0) continue
+      const compressed = 8 + (Math.abs(point.x) - 8) * (1 - Math.abs(s.hash) / 6)
+      p[key] = { x: Math.sign(point.x) * compressed, y: point.y }
+    }
+  }
+  return Object.assign(front, { scheme, situation: s, view: fieldView(s) })
+}
+export function scorePlay(front, run, points) {
+  return { ...summarize(run, points), ...advance(front.situation, run) }
+}
+function validChanges(changes, view) {
   return (
     Array.isArray(changes) &&
     changes.length <= 2 &&
-    changes.every((p) => p === null || (validRoute(p) && p.length))
+    changes.every((p) => p === null || (validRoute(p, view) && p.length))
   )
 }
 export function replayRun(front, row, film = true) {
   return simulate(front, row.points, { film, adjustments: row.adjustments })
 }
-// Persist only a reached read. This keeps an unfinished carry out of daily stats.
 export function pendingRun(front, pending) {
   if (
     !pending ||
-    !validRoute(pending.points) ||
+    !validRoute(pending.points, front.view) ||
     !pending.points.length ||
-    !validChanges(pending.adjustments)
+    !validChanges(pending.adjustments, front.view)
   )
     return null
   const run = simulate(front, pending.points, {
@@ -30,23 +56,29 @@ export function pendingRun(front, pending) {
   })
   return run.reason === 'read' ? run : null
 }
+// Reconstruct spots, downs and awards from player decisions. No saved
+// scoreboard, ball position or result is authoritative.
 export function restore(seed, save) {
+  const empty = { rows: [], phase: 'pre', draft: [] }
   const routes = save?.routes
-  if (
-    !Array.isArray(routes) ||
-    routes.length > 5 ||
-    !routes.every((p) => validRoute(p) && p.length)
-  )
-    return { rows: [], phase: 'pre', draft: [] }
-  const rows = routes.map((p, i) => {
-    const changes = save.changes?.[i]
-    const row = { points: p, adjustments: validChanges(changes) ? changes : [] }
-    return summarize(replayRun(formationFor(seed, i + 1), row, false), p)
-  })
+  if (!Array.isArray(routes) || routes.length > DRIVES * 8) return empty
+  const rows = []
+  let s = startDrive()
+  for (const [i, points] of routes.entries()) {
+    if (!s) return empty
+    const front = frontFor(seed, s)
+    const adjustments = save.changes?.[i] ?? []
+    if (!validRoute(points, front.view) || !points.length || !validChanges(adjustments, front.view))
+      return empty
+    const run = replayRun(front, { points, adjustments }, false)
+    const row = scorePlay(front, run, points)
+    rows.push(row)
+    s = row.after
+  }
   const phase =
     save.phase === 'result' && rows.length
       ? 'result'
-      : rows.length === 5
+      : finished(rows)
         ? 'end'
         : save.phase === 'draw'
           ? 'draw'
@@ -55,7 +87,7 @@ export function restore(seed, save) {
     rows,
     phase,
     pending: phase === 'draw' ? save.pending : null,
-    draft: phase === 'draw' && validRoute(save.draft) ? save.draft : [],
+    draft: phase === 'draw' && validRoute(save.draft, fieldView(s)) ? save.draft : [],
   }
 }
 export function saved(rows, phase, draft = [], pending = null) {
@@ -65,20 +97,29 @@ export function saved(rows, phase, draft = [], pending = null) {
     pending: phase === 'draw' ? pending : null,
     phase,
     draft: phase === 'draw' ? draft : [],
+    complete: finished(rows),
+    total: sum(rows),
   }
 }
 export function roundOf(rows, phase) {
-  return Math.max(1, Math.min(5, rows.length + (['pre', 'draw'].includes(phase) ? 1 : 0)))
+  return Math.max(1, rows.length + (['pre', 'draw'].includes(phase) && !finished(rows) ? 1 : 0))
 }
-export const storageKey = (day) => 'wrong-hole:2:' + day
+export const storageKey = (day) => 'wrong-hole:4:' + day
 export function scoreHistory(store) {
   const list = []
   for (let i = 0; i < store.length; i++) {
     const key = store.key(i)
-    if (!/^wrong-hole:2:\d{4}-\d{2}-\d{2}$/.test(key)) continue
+    if (!/^wrong-hole:4:\d{4}-\d{2}-\d{2}$/.test(key)) continue
     try {
       const record = JSON.parse(store.getItem(key))
-      if (record.routes.length === 5 && Number.isInteger(record.total))
+      if (
+        record.complete &&
+        record.routes.length >= DRIVES &&
+        record.routes.length <= DRIVES * 8 &&
+        Number.isInteger(record.total) &&
+        record.total >= 0 &&
+        record.total <= 250
+      )
         list.push([key.slice(-10), record.total])
     } catch {
       /* Isolate broken entries. */

@@ -1,7 +1,7 @@
-import { START, world, screen, simplify, distance, segmentDistance } from './field.js?v=3'
+import { START, standardField, simplify, distance, segmentDistance } from './field.js?v=4'
 
 const LIMIT = 24
-export function validRoute(points) {
+export function validRoute(points, view = standardField) {
   return (
     Array.isArray(points) &&
     points.length <= LIMIT &&
@@ -9,18 +9,19 @@ export function validRoute(points) {
       (p) =>
         p &&
         Number.isFinite(p.x) &&
-        Math.abs(p.x) <= 14.1 &&
+        Math.abs(p.x + view.hash) <= 14.1 &&
         Number.isFinite(p.y) &&
         p.y >= -7.21 &&
-        p.y <= 20,
+        p.y <= view.ball,
     )
   )
 }
 // Finger motions are measured in field coordinates, independent of phone resolution.
 export class RouteEditor {
-  constructor(points = [], origin = START) {
+  constructor(points = [], origin = START, view = standardField) {
+    this.view = view
     this.origin = { x: origin.x, y: origin.y }
-    this.points = validRoute(points) ? points.slice() : []
+    this.points = validRoute(points, view) ? points.slice() : []
     this.history = []
     this.drag = null
     this.cursor = null
@@ -49,7 +50,7 @@ export class RouteEditor {
   down(x, y) {
     this.cancel()
     this.cursor = null
-    const p = world(x, y)
+    const p = this.view.world(x, y)
     const original = this.points
     let best = 1.32,
       index = -1
@@ -77,7 +78,7 @@ export class RouteEditor {
   move(x, y) {
     const d = this.drag
     if (!d) return
-    const p = world(x, y)
+    const p = this.view.world(x, y)
     if (distance(d.stroke.at(-1), p) > 0.16) d.stroke.push(p)
     if (distance(p, d.origin) > 0.27) d.moved = true
     if (d.index >= 0) {
@@ -127,10 +128,10 @@ export class RouteEditor {
       return true
     }
     if (!key.startsWith('Arrow')) return false
-    const from = screen(this.cursor || this.points.at(-1) || this.origin)
+    const from = this.view.screen(this.cursor || this.points.at(-1) || this.origin)
     const dx = key === 'ArrowLeft' ? -delta : key === 'ArrowRight' ? delta : 0
     const dy = key === 'ArrowUp' ? -delta : key === 'ArrowDown' ? delta : 0
-    this.cursor = world(from.x + dx, from.y + dy)
+    this.cursor = this.view.world(from.x + dx, from.y + dy)
     return true
   }
 }

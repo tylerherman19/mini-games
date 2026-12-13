@@ -1,4 +1,4 @@
-import { distance } from './field.js?v=3'
+import { distance } from './field.js?v=4'
 
 // Use recent motion only. The next route has not been chosen yet, so the arrows
 // show how defenders got here without predicting their next move.

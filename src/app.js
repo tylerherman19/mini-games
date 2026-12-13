@@ -1,6 +1,16 @@
-import { dayOf, midnight, pretty, parseRoute, streak, sum, recap, shareMessage } from './season.js'
 import {
-  formationFor,
+  dayOf,
+  midnight,
+  pretty,
+  parseRoute,
+  streak,
+  sum,
+  recap,
+  shareMessage,
+} from './season.js?v=4'
+import {
+  frontFor,
+  scorePlay,
   restore,
   saved,
   roundOf,
@@ -8,14 +18,15 @@ import {
   scoreHistory,
   replayRun,
   pendingRun,
-} from './drive.js?v=3'
-import { world, FPS } from './field.js?v=3'
-import { simulate, signed, summarize } from './engine.js?v=3'
-import { readDefense } from './reads.js'
-import { RouteEditor } from './route.js?v=3'
-import { paint } from './render.js?v=3'
+} from './drive.js?v=4'
+import { downText, finished, situationAt, DRIVES } from './downs.js?v=4'
+import { FPS } from './field.js?v=4'
+import { simulate, signed, readWindows, spotYards } from './engine.js?v=4'
+import { readDefense } from './reads.js?v=4'
+import { RouteEditor } from './route.js?v=4'
+import { paint } from './render.js?v=4'
 import { icon } from './ui.js'
-import { copyText, paintCard, download } from './share.js'
+import { copyText, paintCard, download } from './share.js?v=4'
 import { sound, setSound, unlock } from './audio.js'
 
 const $ = (s) => document.querySelector(s)
@@ -126,7 +137,10 @@ function persist(to = phase, draft = editor.points) {
   const key = storageKey(day)
   const previous = read(key)
   if (ahead(previous)) return
-  write(key, { ...saved(rows, to, draft, pending), total: sum(rows) })
+  write(key, saved(rows, to, draft, pending))
+}
+function edit(points, origin) {
+  return new RouteEditor(points, origin, front.view)
 }
 function resetScene() {
   pending = look = null
@@ -135,9 +149,9 @@ function resetScene() {
   snap = 0
   trail = []
   alternate = stop = scout = false
-  front = formationFor(seed, round)
+  front = frontFor(seed, situationAt(rows, round))
   dirty = true
-  editor = new RouteEditor()
+  editor = edit()
 }
 function finishFrame() {
   frame = run.frames.at(-1)
@@ -165,18 +179,22 @@ function load(fromPractice = false) {
     if (run) {
       pending = data.pending
       pauseForRead(data.draft)
-    } else editor = new RouteEditor(data.draft)
+    } else editor = edit(data.draft)
   } else if (phase === 'result' || phase === 'end') {
     filmRow = rows.at(-1)
-    editor = new RouteEditor(filmRow.points)
+    editor = edit(filmRow.points)
     run = replayRun(front, filmRow)
     finishFrame()
   }
   render()
 }
+function readCount() {
+  return readWindows(front.view.ball).length + 1
+}
 function levelBar(level) {
   $('#formation').className = 'steps'
   $('#formation').innerHTML = ['Line', 'Linebackers', 'Secondary']
+    .slice(0, readCount())
     .map(
       (name, i) =>
         '<span class="' +
@@ -198,32 +216,64 @@ function render() {
   $('#day').innerHTML =
     icon(practice ? 'route' : 'calendar', 17) +
     (practice ? 'Practice' : (day === today ? 'Daily' : 'Archive') + ' · ' + mobileDate)
-  $('#challenge').innerHTML = target === null ? '' : icon('trophy', 16) + 'Beat ' + target + ' yd'
+  $('#challenge').innerHTML = target === null ? '' : icon('trophy', 16) + 'Beat ' + target + ' pts'
   $('#mode').textContent = practice ? 'Back to daily' : day !== today ? 'Play today' : 'Practice'
-  // Commit at launch, reveal at the whistle.
+  const s = front.situation
+  // Keep the previous score on screen until the whistle.
   const displayed =
     phase === 'run' && !alternate && run.reason !== 'read' ? rows.slice(0, -1) : rows
+  const drives = displayed.filter((r) => r.award !== null)
+  const end = phase === 'end'
+  const result = phase === 'result' && !alternate ? filmRow : null
+  const situation = result?.award === null ? result.after : s
+  const down = end
+    ? rows.filter((r) => r.goal).length + ' TD'
+    : result?.goal
+      ? 'Touchdown'
+      : result?.turnover
+        ? 'Turnover'
+        : downText(situation)
+  const spot = end
+    ? rows.reduce((n, r) => n + r.value, 0) + ' YD'
+    : result?.goal
+      ? '+' + result.award + ' PTS'
+      : 'OPP ' + (result?.ball ?? s.ball)
+  const snapLabel = end
+    ? rows.length + ' snaps'
+    : (reviewing ? 'Film' : alternate ? 'Retry' : 'Snap') + ' ' + situation.play
   $('#drive').innerHTML =
     '<div class="meter">' +
-    (phase === 'end' ? 'Final' : 'Carry ' + round + '/5') +
+    (end ? 'Final' : 'Drive ' + s.drive + '/' + DRIVES) +
     '</div><div class="big">' +
     sum(displayed) +
-    '<small>YDS</small></div><div class="breakdown">' +
-    Array.from({ length: 5 }, (_, i) => {
-      const row = displayed[i]
-      const current = round === i + 1 && phase !== 'end'
+    '<small>PTS</small></div><div class="breakdown">' +
+    Array.from({ length: DRIVES }, (_, i) => {
+      const row = drives[i]
+      const current = s.drive === i + 1 && !end
       return (
         '<div class="box ' +
-        (row ? 'done g' + row.grade : current ? 'now' : '') +
-        '" aria-label="Carry ' +
+        (row ? 'done g' + (row.goal ? 2 : 0) : current ? 'now' : '') +
+        '" aria-label="Drive ' +
         (i + 1) +
-        (row ? ', ' + row.value + ' yards' : current ? ', current' : '') +
+        (row
+          ? (row.goal ? ', touchdown, ' : ', turnover, ') + row.award + ' points'
+          : current
+            ? ', current'
+            : '') +
         '">' +
-        (row ? signed(row.value) : current ? icon('play', 13) : '–') +
+        (row ? row.award : current ? icon('play', 13) : '–') +
         '</div>'
       )
     }).join('') +
-    '</div>'
+    '</div><div class="situation"><strong class="' +
+    (result?.turnover ? 'g0' : situation.down === 4 && !end && !result?.goal ? 'g1' : 'g2') +
+    '">' +
+    down +
+    '</strong><span>' +
+    spot +
+    '</span><span>' +
+    snapLabel +
+    '</span></div>'
   if (['draw', 'run', 'replay'].includes(phase)) levelBar(level)
   else {
     $('#formation').className = ''
@@ -254,12 +304,9 @@ function render() {
     '<button data-act="scout" aria-pressed="' + scout + '">' + icon('eye', 18) + 'Read D</button>'
   switch (phase) {
     case 'pre':
-      title = front.play
-      kicker = '1st & 10 · Opp 20'
-      desc =
-        round === 1
-          ? 'You’re <b>#26 in blue.</b> Plan your run at the handoff. Adjust as you reach the linebackers and safeties.'
-          : front.tip
+      title = front.call
+      kicker = pressure(s.drive)
+      desc = front.tip
       buttons =
         primary('snap', 'Snap ball', 'play') +
         '<div class="tools">' +
@@ -269,15 +316,26 @@ function render() {
       note = hint(
         'book',
         scout
-          ? 'Red tags mark the defensive line. DE sets the edge, DT and NT defend the middle. Watch the linebackers behind them.'
+          ? 'Red labels mark the line. DE sets the edge. DT and NT defend the middle. Watch where they push at the handoff.'
           : round === 1
-            ? 'Five carries from the 20. Gain as many yards as you can. Each defense gets tougher.'
-            : 'Every carry starts at the 20. The gold line marks a first down. Reach the end zone for 20 yards.',
+            ? 'You’re #26 in blue. Reach the gold line in four downs. Orange arrows mark the threats.'
+            : s.play === 1
+              ? 'Fresh drive from the 20. Blocks break sooner and defenders close faster. Watch the orange arrows.'
+              : (s.down === 4
+                  ? s.target
+                    ? 'Fourth down. Reach the gold line.'
+                    : 'Fourth down. Score now.'
+                  : 'Last run ' + rows.at(-1).stat + '.') +
+                ' #' +
+                front.shade.num +
+                ' (orange ring) is shading ' +
+                front.shade.lane +
+                '.',
       )
       break
     case 'draw':
       title = ['Plan your run', 'Linebackers', 'Secondary'][level]
-      kicker = (alternate ? 'Retry · ' : '') + 'Read ' + (level + 1) + '/3'
+      kicker = (alternate ? 'Retry · ' : '') + 'Read ' + (level + 1) + '/' + readCount()
       desc = drawText()
       buttons =
         primary('run', runLabel(), 'play', !reading && !editor.points.length) +
@@ -303,7 +361,7 @@ function render() {
             ? 'Arrows show where each defensive lineman is pushing. Find the space he leaves behind.'
             : alternate
               ? 'Gold shows your original run. Only your first attempt counts.'
-              : 'White dashes show the sprint after your last cut. Use Read D to see which way the line is moving.',
+              : front.call + ' · ' + front.tip,
       )
       break
     case 'snap':
@@ -316,11 +374,13 @@ function render() {
           ? 'Watch the line shift. You’ll draw when #26 gets the ball.'
           : phase === 'replay'
             ? 'Follow #26 and watch where the defense closes in.'
-            : [
-                'Watch the linebackers react to your first move.',
-                'Watch which way the safeties break.',
-                'Last cut. Race to the end zone.',
-              ][level]
+            : level === readCount() - 1
+              ? 'Race to the goal line.'
+              : [
+                  'Watch the linebackers react to your first move.',
+                  'Watch which way the safeties break.',
+                  'Last cut. Race to the end zone.',
+                ][level]
       buttons = primary(
         'skip',
         phase === 'snap' ? 'Draw now' : phase === 'replay' ? 'End replay' : 'Fast forward',
@@ -330,15 +390,32 @@ function render() {
       break
     case 'result': {
       const r = filmRow
-      title = r.title
-      kicker = '<span class="g' + r.grade + '">' + r.stat + '</span>'
+      const official = rows[round - 1]
+      title = r.turnover ? 'Turnover' : r.title
+      kicker = '<span class="g' + (r.turnover ? 0 : r.grade) + '">' + r.stat + '</span>'
+      const nextCall = r.goal
+        ? 'Touchdown in ' + s.play + (s.play === 1 ? ' snap.' : ' snaps.')
+        : r.turnover
+          ? 'Stopped on fourth down at the ' + r.ball + '.'
+          : downText(r.after) + ' at the ' + r.ball + '.'
       desc = alternate
-        ? '<b>' + rows[round - 1].stat + ' scored · ' + r.stat + ' on retry.</b> ' + r.detail
-        : r.detail
+        ? '<b>' + official.stat + ' counted · ' + r.stat + ' on retry.</b> ' + r.detail
+        : '<b>' +
+          nextCall +
+          '</b> ' +
+          (r.award === null
+            ? r.detail
+            : 'Drive ' + s.drive + ' earns ' + r.award + (r.award === 1 ? ' point.' : ' points.'))
       buttons =
         primary(
           'next',
-          reviewing ? 'Back to score' : round === 5 ? 'Final score' : 'Next carry',
+          reviewing
+            ? 'Back to score'
+            : finished(rows)
+              ? 'Final score'
+              : official.award !== null
+                ? 'Start drive ' + official.after.drive
+                : 'Next · ' + downText(official.after),
           'next',
         ) +
         '<div class="tools">' +
@@ -349,7 +426,11 @@ function render() {
         'book',
         alternate
           ? 'Only the first run counts. The gold trail shows your scored run.'
-          : 'Try a different cut against this same defense. Your first score stays locked.',
+          : r.goal
+            ? 'A touchdown earns 50 points minus 2 for each extra snap.'
+            : r.turnover
+              ? 'You keep one point per net yard gained, with a minimum of zero.'
+              : 'Try a different cut against this defense. Only your original run moves the ball.',
       )
       break
     }
@@ -364,29 +445,21 @@ function render() {
             ? 'Target beaten'
             : sum(rows) === target
               ? 'Tie game'
-              : 'Target ' + target + ' yd'
-      const explosive = rows.filter((r) => r.value >= 10).length
-      desc =
-        detail +
-        '<br>' +
-        rows.filter((r) => r.value === 20).length +
-        ' TD · ' +
-        explosive +
-        (explosive === 1 ? ' run' : ' runs') +
-        ' of 10+ yards'
+              : 'Target ' + target + ' pts'
+      desc = detail + '<br>Longest run ' + Math.max(...rows.map((r) => r.value)) + ' yd'
       buttons =
         primary('share', 'Share score', 'share') +
         '<div class="tools">' +
         action('copy', 'Copy', 'copy') +
         action('card', 'Save card', 'save') +
-        tool('review', 'Review carries', 'replay') +
+        tool('review', 'Review drives', 'replay') +
         '</div>' +
         action('practice', practice ? 'New practice' : 'Play practice', 'route')
       note = hint(
         'timer',
         practice
           ? 'Practice doesn’t change your daily score.'
-          : 'Everyone gets the same five carries for this date. Challenge a friend to beat your total.',
+          : 'Everyone faces the same five opening calls today. Challenge a friend to beat your total.',
       )
     }
   }
@@ -402,6 +475,19 @@ function render() {
   $('#note').innerHTML = note
   if (phase === 'draw') updateEditor()
 }
+function pressure(level) {
+  const bars = Array.from(
+    { length: DRIVES },
+    (_, i) => '<i class="' + (i < level ? 'on' : '') + '"></i>',
+  ).join('')
+  return (
+    '<span class="pressure" aria-label="Pressure ' +
+    level +
+    ' of 5">Pressure <span aria-hidden="true">' +
+    bars +
+    '</span></span>'
+  )
+}
 function runLabel() {
   if (pending) return editor.points.length ? 'Run new route' : 'Keep route'
   return alternate ? 'Test run' : 'Run it'
@@ -416,7 +502,12 @@ function drawText() {
     )
   }
   if (!editor.points.length)
-    return '<b>Tap a gap</b> or drag from #26. Draw as far as you want. You can adjust after the line.'
+    return (
+      '<b>Tap a gap</b> or drag from #26. ' +
+      (readCount() === 1
+        ? 'You’re on the goal line. Draw the whole run now.'
+        : 'Draw as far as you want. You can adjust after the line.')
+    )
   return '<b>Tap to add a cut.</b> Drag a white point to adjust it. Dashes show the final sprint.'
 }
 function updateEditor() {
@@ -466,7 +557,7 @@ function pauseForRead(draft = []) {
   trail = run.frames.map((f) => f.runner)
   stop = false
   look = readDefense(front, run)
-  editor = new RouteEditor(draft, run.spot)
+  editor = edit(draft, run.spot)
 }
 function startPlay(replay = false, watch = false) {
   let from = 0,
@@ -497,7 +588,7 @@ function startPlay(replay = false, watch = false) {
       persist('draw', [])
     } else {
       pending = null
-      filmRow = summarize(run, play.points)
+      filmRow = scorePlay(front, run, play.points)
       if (!alternate) {
         rows.push(filmRow)
         persist('result')
@@ -537,7 +628,7 @@ function finishAnimation() {
   } else {
     finishFrame()
     phase = 'result'
-    sound(run.goal ? 'win' : run.yards >= 10 ? 'good' : run.yards >= 4 ? 'ok' : 'miss')
+    sound(run.goal ? 'win' : filmRow.first ? 'good' : run.yards >= 4 ? 'ok' : 'miss')
   }
   render()
   if (phase === 'draw') pitch.focus({ preventScroll: true })
@@ -573,7 +664,7 @@ function step(dt) {
   trail = run.frames.slice(0, idx + 1).map((f) => f.runner)
   const value =
     (phase === 'replay' ? 'Replay · ' : '') +
-    signed(Math.min(19, Math.round(frame.runner.y))) +
+    signed(spotYards(frame.runner.y, front.view.ball, run.toGain)) +
     ' yd'
   if ($('#state').textContent !== value) $('#state').innerHTML = '<i></i>' + value
 }
@@ -601,7 +692,7 @@ function retry() {
   if (!alternate) original = run.frames.map((f) => f.runner)
   alternate = true
   phase = 'draw'
-  editor = new RouteEditor()
+  editor = edit()
   stop = false
   trail = []
   frame = null
@@ -612,14 +703,14 @@ function back() {
   pending = look = null
   alternate = false
   filmRow = rows[round - 1]
-  editor = new RouteEditor(filmRow.points)
+  editor = edit(filmRow.points)
   run = replayRun(front, filmRow)
   phase = 'result'
   finishFrame()
   render()
 }
 function next() {
-  if (rows.length === 5) {
+  if (finished(rows)) {
     phase = 'end'
     if (alternate) {
       back()
@@ -649,14 +740,14 @@ pitch.addEventListener('pointerdown', (e) => {
   const p = at(e)
   editor.down(...p)
   editor.move(...p)
-  if (e.pointerType !== 'mouse') finger = { ...world(...p), left: p[0] > 240 }
+  if (e.pointerType !== 'mouse') finger = { ...front.view.world(...p), left: p[0] > 240 }
   pitch.classList.add('moving')
   updateEditor()
 })
 pitch.addEventListener('pointermove', (e) => {
   if (phase !== 'draw') return
   if (pointer === null && e.pointerType === 'mouse') {
-    const p = world(...at(e))
+    const p = front.view.world(...at(e))
     pitch.style.cursor = editor.points.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1.32)
       ? 'grab'
       : ''
@@ -667,7 +758,7 @@ pitch.addEventListener('pointermove', (e) => {
   for (const ev of events) editor.move(...at(ev))
   const p = at(e)
   editor.move(...p)
-  if (finger) Object.assign(finger, world(...p))
+  if (finger) Object.assign(finger, front.view.world(...p))
   updateEditor()
 })
 function release(e, cancel = false) {
@@ -721,12 +812,12 @@ function stats() {
     'My stats',
     row('Daily games', games.length) +
       row('Day streak', streak(new Set(games.map((g) => g[0])), today)) +
-      row('Best total', games.length ? Math.max(...completed) + ' yd' : '—') +
-      row('Average total', games.length ? average + ' yd' : '—') +
+      row('Best total', games.length ? Math.max(...completed) + ' pts' : '—') +
+      row('Average total', games.length ? average + ' pts' : '—') +
       '<p>Completed daily games on this device. Practice runs and second attempts don’t count.</p>' +
       games
         .slice(0, 5)
-        .map(([d, n]) => row(pretty(d, true), n + ' yd'))
+        .map(([d, n]) => row(pretty(d, true), n + ' pts'))
         .join('') +
       primary('close', 'Back to game', 'play'),
   )
@@ -759,32 +850,41 @@ const demo =
 function help() {
   show(
     'How to play',
-    '<p><b>1. The line.</b> Snap the ball. At the handoff, tap a gap or drag from #26 to draw a full route. Tap again for each bend. The dashed line finishes your run.</p>' +
+    '<p><b>Five drives from the 20.</b> You have four downs to reach the gold line at the 10. Get there and you have four fresh downs to score from wherever you were tackled. A touchdown or a failed fourth down ends the drive.</p>' +
+      '<p><b>Read the pressure.</b> Orange arrows mark the key defenders. After each run, the safety with an orange ring shifts toward your last gap. Later drives have quicker pursuit and shorter blocks. On a short field you may only need one or two reads.</p>' +
+      '<p><b>1. The line.</b> Snap the ball. At the handoff, tap a gap or drag from #26 to draw a full route. Tap again for each bend. The dashed line finishes your run.</p>' +
       '<p><b>2. Linebackers.</b> Clear the line and the play pauses. Orange arrows show recent movement. Keep the white route or draw a new one from your current spot.</p>' +
       demo +
       '<p><b>3. Secondary.</b> Reach open field for one last read. Watch the safeties. Keep your path or cut toward space. Your speed and the defense carry over at both pauses.</p>' +
-      '<p><b>Editing.</b> Drag a white point to adjust it. Pull the lime line to insert a cut. Reset brings back your plan. Sharp cuts cost speed.</p><p><b>Scoring.</b> The blue line is zero, gold is 10 yards, and a touchdown is 20. Losses subtract from your total.</p>' +
-      '<p>Five carries from the 20. Each defense gets tougher. Only the first run on each play counts.</p>' +
+      '<p><b>Editing.</b> Drag a white point to adjust it. Pull the lime line to insert a cut. Reset brings back your plan. Sharp cuts cost speed.</p>' +
+      '<p><b>Scoring.</b> A touchdown earns 50 points minus 2 per extra snap. A turnover earns one point per net yard gained, with a minimum of zero. Points post when the drive ends. Only your first run on each play counts.</p>' +
       '<p>Keyboard controls on the field use arrows to aim, Shift for fine adjustments, Enter for a cut, Z to undo and Esc to clear.</p>' +
       primary('close', 'Got it', 'check'),
   )
 }
 function review() {
   show(
-    'Your five carries',
+    'Drive review',
     rows
-      .map(
-        (r, i) =>
+      .map((r, i) => {
+        const s = r.before
+        const summary = r.goal ? 'TD' : r.turnover ? 'Stopped' : r.first ? 'First down' : ''
+        return (
+          (s.play === 1 ? '<h3>Drive ' + s.drive + '</h3>' : '') +
           '<div class="row"><span>' +
-          (i + 1) +
-          ' · ' +
-          formationFor(seed, i + 1).name +
-          '</span><b>' +
+          downText(s) +
+          ' · OPP ' +
+          s.ball +
+          '<br><small>' +
+          frontFor(seed, s).call +
+          (summary ? ' · ' + summary : '') +
+          '</small></span><b>' +
           r.stat +
           '</b>' +
           action('film' + i, 'Replay', 'replay') +
-          '</div>',
-      )
+          '</div>'
+        )
+      })
       .join('') + primary('close', 'Back to score', 'check'),
   )
 }
@@ -792,7 +892,7 @@ function challengeText() {
   return shareMessage(
     day,
     rows,
-    base + (practice ? '' : '#hole/' + day + '/' + sum(rows)),
+    base + (practice ? '' : '#drive/' + day + '/' + sum(rows)),
     practice,
   )
 }
@@ -830,11 +930,11 @@ async function card() {
 let reviewing = false
 function returnToScore() {
   reviewing = false
-  round = 5
+  round = rows.length
   resetScene()
   phase = 'end'
   filmRow = rows.at(-1)
-  editor = new RouteEditor(filmRow.points)
+  editor = edit(filmRow.points)
   run = replayRun(front, filmRow)
   finishFrame()
   render()
@@ -881,10 +981,10 @@ function handle(key) {
   if (key.startsWith('film')) {
     dialog.close()
     reviewing = true
-    round = Number(key.at(-1)) + 1
+    round = Number(key.slice(4)) + 1
     resetScene()
     filmRow = rows[round - 1]
-    editor = new RouteEditor(filmRow.points)
+    editor = edit(filmRow.points)
     run = replayRun(front, filmRow)
     snap = 1
     startPlay(true)

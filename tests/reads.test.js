@@ -1,21 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formationFor, saved, restore, replayRun, pendingRun } from '../src/drive.js'
+import { startDrive } from '../src/downs.js'
+import { frontFor, scorePlay, saved, restore, replayRun, pendingRun } from '../src/drive.js'
 import { simulate, summarize, READ_AT } from '../src/engine.js'
 import { screen, pathFor, distance } from '../src/field.js'
 import { RouteEditor } from '../src/route.js'
 import { readDefense, guideAt } from '../src/reads.js'
 
 const day = '2026-12-12'
-const front = formationFor(day, 1)
-const points = [{ x: -2.5, y: 0 }]
+const front = frontFor(day, startDrive())
+const points = [{ x: -2, y: 0 }]
 function advance(...adjustments) {
   return simulate(front, points, { adjustments, interactive: true })
 }
 const first = advance()
-const change = [{ x: first.spot.x - 5, y: 6 }]
+const change = [{ x: -7, y: 6 }]
 const second = advance(change)
-const finish = [{ x: Math.max(-14, second.spot.x - 7), y: 12 }]
+const finish = [{ x: -13, y: 12 }]
 const final = advance(change, finish)
 
 test('read the first gap, react to linebackers, then cut away from the safety', () => {
@@ -59,7 +60,7 @@ test('keeping the plan through both reads is identical to uninterrupted play, ev
   assert.equal(kept.guides.length, 1)
 })
 test('contact ends the carry immediately, no free decision after a tackle', () => {
-  const hit = simulate(front, [{ x: 0, y: 0 }], { interactive: true })
+  const hit = simulate(front, [{ x: -1, y: 0 }], { interactive: true })
   assert.ok(hit.hit)
   assert.equal(hit.reads.length, 0)
   assert.equal(hit.remaining, null)
@@ -91,7 +92,7 @@ test('reload preserves the current read, pending redraw and final replay as one 
   assert.deepEqual(restored.draft, finish)
   assert.equal(restored.rows.length, 0)
   assert.deepEqual(pendingRun(front, restored.pending), second)
-  const row = summarize(final, points)
+  const row = scorePlay(front, final, points)
   const state = restore(day, JSON.parse(JSON.stringify(saved([row], 'result'))))
   assert.deepEqual(state.rows, [row])
   assert.deepEqual(replayRun(front, state.rows[0]).frames, final.frames)

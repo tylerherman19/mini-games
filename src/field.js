@@ -7,22 +7,34 @@ export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 export const mix = (a, b, t) => a + (b - a) * t
 export const blend = (a, b, t) => ({ x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) })
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
-export const screen = ({ x, y }) => ({ x: 240 + x * (15.35 - 0.112 * y), y: 320 - y * 13 })
-export function world(x, y) {
-  const v = clamp((320 - y) / 13, -7.2, GOAL)
-  return { x: clamp((x - 240) / (15.35 - 0.112 * v), -EDGE + 0.25, EDGE - 0.25), y: v }
+// Ball and target count back from the goal line. Each snap has its own
+// yard coordinates, centered on the ball. Turf, players and touch input
+// all use the same projection, including on a hash or inside the five.
+export function fieldView({ ball = GOAL, target = 10, hash = 0, down = 1 } = {}) {
+  const line = 320 - Math.max(0, 20 - ball) * 7.8
+  const step = ball >= 20 ? 260 / ball : 13 + 0.4 * (20 - ball)
+  const goal = line - step * ball
+  const width = (y) => 15.35 - (0.112 * y * step) / 13
+  const screen = ({ x, y }) => ({ x: 240 + (x + hash) * width(y), y: line - step * y })
+  const world = (x, y) => {
+    const v = clamp((line - y) / step, -7.2, ball)
+    return { x: clamp((x - 240) / width(v), -EDGE + 0.25, EDGE - 0.25) - hash, y: v }
+  }
+  return { ball, target, hash, down, line, step, goal, screen, world }
 }
+export const standardField = fieldView()
+export const { screen, world } = standardField
 export const pos = (x, y) => ({ x, y })
 export function ease(x) {
   x = clamp(x, 0, 1)
   return x * x * (3 - 2 * x)
 }
 // A modest corner radius keeps the visible route and the actual running line identical.
-export function pathFor(points, origin = START) {
+export function pathFor(points, origin = START, goal = GOAL) {
   const out = [origin]
   const controls = [origin, ...points]
   const end = controls.at(-1)
-  if (end.y < GOAL) controls.push(pos(end.x, GOAL))
+  if (end.y < goal) controls.push(pos(end.x, goal))
   for (let i = 1; i < controls.length - 1; i++) {
     const a = controls[i - 1],
       b = controls[i],
