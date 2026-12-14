@@ -9,7 +9,8 @@ import { paintCard } from '../src/share.js'
 const day = '2026-11-26'
 const route = (x) => [{ x, y: 0 }]
 const routes = [0, -2, -11, 7].map(route)
-const front = frontFor(day, startDrive(4))
+// The dates and routes below reproduce actual fumbles from ruleset 2.
+const front = frontFor(day, startDrive(4), 2)
 
 test('only a direct collision with two defenders qualifies for a fumble', () => {
   const runner = { x: 0, y: 0, vx: 0, vy: 7 }
@@ -67,7 +68,10 @@ test('a seeded fumble survives reload and film, with a red turnover and a distin
   assert.equal(sum(rows), 151)
   assert.equal(driveMark(row).square, '🟥')
   assert.equal(replayRun(front, row).reason, 'fumble')
-  assert.deepEqual(restore(day, JSON.parse(JSON.stringify(saved(rows, 'result')))).rows, rows)
+  assert.deepEqual(
+    restore(day, JSON.parse(JSON.stringify(saved(rows, 'result', [], null, 2)))).rows,
+    rows,
+  )
   assert.match(shareMessage(day, rows, '/'), /1 fumble/)
   const labels = []
   const ctx = new Proxy(
@@ -79,7 +83,7 @@ test('a seeded fumble survives reload and film, with a red turnover and a distin
 })
 
 test('an interactive read before a fifth-drive fumble cannot reroll the hit', () => {
-  const f = frontFor('2026-11-05', startDrive(5))
+  const f = frontFor('2026-11-05', startDrive(5), 2)
   const points = route(12.5)
   const read = simulate(f, points, { interactive: true })
   assert.equal(read.reason, 'read')
@@ -94,14 +98,14 @@ test('an interactive read before a fifth-drive fumble cannot reroll the hit', ()
 
 test('older saved routes retain original outcomes and points across subsequent saves', () => {
   const old = restore(day, { routes, phase: 'result' })
-  assert.ok(old.classic)
+  assert.equal(old.rules, 1)
   assert.equal(old.rows.at(-1).fumble, false)
   assert.equal(old.rows.at(-1).after.down, 2)
-  const savedAgain = saved(old.rows, 'pre', [], null, old.classic)
+  const savedAgain = saved(old.rows, 'pre', [], null, old.rules)
   assert.deepEqual(restore(day, savedAgain).rows, old.rows)
   const samePlay = old.rows.at(-1).after
   const run = { reason: 'touchdown', goal: true, yards: samePlay.ball, toGain: samePlay.ball }
-  assert.equal(scorePlay(frontFor(day, samePlay, true), run, []).award, 48)
+  assert.equal(scorePlay(frontFor(day, samePlay, 1), run, []).award, 48)
   assert.equal(scorePlay(frontFor(day, samePlay), run, []).award, 45)
-  assert.equal(restore(day, { routes: [] }).classic, false)
+  assert.equal(restore(day, { routes: [] }).rules, 3)
 })

@@ -34,7 +34,7 @@ test('11-on-11 personnel, unique numbers and readable alignments', () => {
         assert.equal(side.length, 11)
         assert.equal(new Set(side.map((b) => b.num)).size, 11)
       }
-      assert.equal(f.red.filter((d) => d.kind === 'line').length, [4, 3, 4, 4, 5][n - 1])
+      assert.equal(f.red.filter((d) => d.kind === 'line').length, [4, 3, 4, 4, 5][f.scheme - 1])
       assert.deepEqual(
         f.blue
           .slice(0, 5)
@@ -76,7 +76,7 @@ test('film and score-only simulations agree and tackles require physical contact
   }
 })
 test('a late cut changes the result even with an identical initial gap', () => {
-  const front = formationFor(day, 5)
+  const front = frontFor(day, startDrive(5), 2)
   const p = [
     { x: -4.5, y: 0 },
     { x: -1.5, y: 7 },
@@ -100,9 +100,9 @@ test('one-tap runs average fewer yards with each front', () => {
   })
   for (let i = 1; i < 5; i++) assert.ok(totals[i] < totals[i - 1], String(totals))
 })
-test('multiple paths are viable against the toughest front', () => {
+test('multiple paths remain viable against the final Bear front in archived games', () => {
   for (let i = 0; i < 8; i++) {
-    const f = formationFor(i ? 'day' + i : day, 5)
+    const f = frontFor(i ? 'day' + i : day, startDrive(5), 2)
     let wins = 0
     for (let x = -10; x <= 10; x += 0.5)
       for (const dx of [-8, -5, -3, 3, 5, 8]) {

@@ -8,7 +8,8 @@ import { RouteEditor } from '../src/route.js'
 import { readDefense, guideAt } from '../src/reads.js'
 
 const day = '2026-12-12'
-const front = frontFor(day, startDrive())
+// This archived game has two reproducible read locations under the prior physics.
+const front = frontFor(day, startDrive(), 2)
 const points = [{ x: -2, y: 0 }]
 function advance(...adjustments) {
   return simulate(front, points, { adjustments, interactive: true })
@@ -87,13 +88,13 @@ test('dragging and keyboard aiming start exactly at the current ball position', 
 })
 test('reload preserves the current read, pending redraw and final replay as one carry', () => {
   const pending = { points, adjustments: [change] }
-  const save = saved([], 'draw', finish, pending)
+  const save = saved([], 'draw', finish, pending, 2)
   const restored = restore(day, JSON.parse(JSON.stringify(save)))
   assert.deepEqual(restored.draft, finish)
   assert.equal(restored.rows.length, 0)
   assert.deepEqual(pendingRun(front, restored.pending), second)
   const row = scorePlay(front, final, points)
-  const state = restore(day, JSON.parse(JSON.stringify(saved([row], 'result'))))
+  const state = restore(day, JSON.parse(JSON.stringify(saved([row], 'result', [], null, 2))))
   assert.deepEqual(state.rows, [row])
   assert.deepEqual(replayRun(front, state.rows[0]).frames, final.frames)
   assert.equal(pendingRun(front, { points, adjustments: [change, finish] }), null)

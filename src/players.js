@@ -83,6 +83,9 @@ export function player(
     face = 'right',
     pose = 'idle',
     phase = 0,
+    action,
+    actionProgress = 0,
+    diveSlope = 0,
     ball: hasBall = false,
     extend = 1,
     skin = Number(num) % 4,
@@ -103,14 +106,31 @@ export function player(
   c.save()
   c.translate(round(x), round(y))
   c.scale(scale, scale)
-  c.fillStyle = '#04172e59'
+  // The tackler rotates around the pads. Keep his shadow on the turf
+  // through takeoff, the skid on a miss, and the scramble back upright.
+  const diving = action === 'dive'
+  const progress = actionProgress
+  const extension = diving
+    ? Math.min(1, 0.2 + progress * 1.45)
+    : action === 'miss'
+      ? Math.min(1, 2.4 * (1 - progress))
+      : 0
+  const lift = diving ? 40 * progress * (1 - progress) : 0
+  const stumble = action === 'break' || action === 'juke' ? Math.sin(Math.PI * progress) : 0
+  c.fillStyle = lift > 5 ? '#04172e38' : '#04172e59'
   c.beginPath()
-  c.ellipse(1, 0, floor ? 18 : 12, 3.4, 0, 0, Math.PI * 2)
+  c.ellipse(1, 0, floor ? 18 : 12 + extension * 6, 3.4, 0, 0, Math.PI * 2)
   c.fill()
   if (face === 'left') c.scale(-1, 1)
   if (floor) {
     c.translate(-18, pose === 'down' ? -7 : -5)
     c.rotate(pose === 'down' ? Math.PI * 0.5 : 1.28)
+  } else if (extension || stumble) {
+    const tilt =
+      extension * (1.56 + 0.68 * diveSlope) - stumble * (action === 'break' ? 1.03 : 0.58)
+    c.translate(0, -18 + 7 * extension + (action === 'break' ? 7 : 2) * stumble - lift)
+    c.rotate(tilt)
+    c.translate(0, 18)
   }
   const r = (...a) => rect(c, ...a),
     b = (...a) => block(c, ...a),
@@ -160,6 +180,18 @@ export function player(
       ey = -17
       hx = side ? 15 : d * 11
       hy = -22 + d * 2
+    }
+    if (extension) {
+      // Separate the hands and stretch them beyond the facemask at full reach.
+      ex = d * (4 + extension * 6)
+      ey = -16 - extension * 14
+      hx = ex
+      hy = -12 - extension * (29 + d * 2)
+    } else if (stumble) {
+      ex = d * (4 + stumble * 6)
+      ey = -16 - 6 * stumble
+      hx = d * (5 + stumble * 9)
+      hy = -12 - (12 + 5 * d) * stumble
     }
     if (pose === 'reach' && d === 1) {
       ex = 4 + 9 * extend

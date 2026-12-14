@@ -1,6 +1,6 @@
-import { ink, white, rect, block } from './players.js'
+import { ink, white, rect, block } from './players.js?v=8'
 import { EDGE, standardField } from './field.js?v=4'
-export { label, player, ball } from './players.js'
+export { label, player, ball } from './players.js?v=8'
 
 // 480 × 448. All yard lines, markings, and sideline equipment use the
 // exact same trapezoid as the players. Positive yardage runs toward the goal.
