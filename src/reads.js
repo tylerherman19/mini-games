@@ -23,7 +23,7 @@ export function readDefense(front, run) {
         dx,
         dy,
         gap,
-        locked: d.locked,
+        locked: d.locked || (!!d.action && d.action !== 'dive'),
         group,
         behind: d.y < now.runner.y - 1,
       }

@@ -1028,3 +1028,159 @@ textarea {
     gap: 5px;
   }
 }
+
+/* Each mode keeps its own scoreboard. */
+#match #modes {
+  gap: 6px;
+  margin-left: auto;
+}
+#modes button {
+  padding-inline: 11px;
+  color: #e1eaf5;
+  border: 1px solid #394963;
+  background: #182335;
+  min-height: 35px;
+  font-size: 14px;
+}
+#modes button:hover,
+#modes button:focus-visible {
+  color: var(--lime);
+  border-color: var(--lime);
+}
+#challenge:empty {
+  display: none;
+}
+.run-choice,
+.end-actions {
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  gap: 8px;
+}
+.run-choice .primary,
+.end-actions .primary {
+  gap: 6px;
+  padding-inline: 4px;
+  font-size: 21px;
+}
+.full-run,
+.highlight {
+  color: var(--lime);
+  border-color: #68824a;
+  background: #23332e;
+  font:
+    italic 800 20px/1 Barlow,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 4px;
+  gap: 5px;
+}
+.film-load {
+  text-align: center;
+}
+.film-load progress {
+  accent-color: var(--lime);
+  width: 100%;
+}
+.film {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 54dvh;
+  margin: auto;
+  border-radius: 8px;
+  image-rendering: pixelated;
+}
+.film-info {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0;
+  font:
+    700 16px Barlow,
+    sans-serif;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.save-film {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  display: flex;
+  gap: 6px;
+  font:
+    700 14px Archivo,
+    sans-serif;
+  white-space: nowrap;
+  background: var(--lime);
+  color: #112114;
+  border-radius: 9px;
+  text-decoration: none;
+}
+#sheet .film-hint {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+.film-hint input {
+  width: 100%;
+}
+@media (max-width: 820px) {
+  #match {
+    min-height: 43px;
+    height: auto;
+    flex-wrap: wrap;
+  }
+  #match > div:first-child {
+    gap: 7px;
+  }
+  #modes button {
+    font-size: 13px;
+    min-height: 33px;
+    padding-inline: 8px;
+  }
+  .run-choice .primary,
+  .end-actions .primary,
+  .full-run,
+  .highlight {
+    font-size: 20px;
+  }
+}
+@media (max-width: 420px) {
+  .full-run svg {
+    display: none;
+  }
+  .full-run {
+    font-size: 18px;
+  }
+}
+@media (max-width: 385px) {
+  #match #modes {
+    gap: 4px;
+  }
+  #modes button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .run-choice .primary svg,
+  .end-actions svg,
+  .film-load .tools svg {
+    display: none;
+  }
+  .run-choice .primary,
+  .end-actions .primary,
+  .full-run,
+  .highlight {
+    font-size: 18px;
+  }
+  .film-info {
+    font-size: 14px;
+  }
+}
+
+.pace {
+  border-left: 1px solid #4a5e74;
+  padding-left: 8px;
+  color: #f7d589;
+  font-variant-numeric: tabular-nums;
+}

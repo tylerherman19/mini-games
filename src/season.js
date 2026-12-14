@@ -94,7 +94,26 @@ export function driveMark(row) {
   if (row.award == null) return null
   return row.goal ? driveKey[Math.min(row.before.play, 4) - 1] : driveKey[4]
 }
-export function shareMessage(day, rows, url, practice = false) {
+export const tdCount = (rows) => rows.filter((r) => r.goal).length
+export const endlessTitle = (count) => count + (count === 1 ? ' touchdown' : ' touchdowns')
+
+// Prefer an explosive scoring play with a decisive cut or broken tackle.
+export function bestRun(rows) {
+  const value = (r) =>
+    (r.goal ? 30 : 0) +
+    r.value +
+    (r.events?.filter((e) => ['juke', 'miss', 'break'].includes(e.type)).length ?? 0) * 3 +
+    (r.adjustments?.filter(Boolean).length ?? 0)
+  return rows.reduce((best, r) => (value(r) > value(best) ? r : best))
+}
+export function shareMessage(day, rows, url, practice = false, endless = false) {
+  if (endless)
+    return [
+      'Wrong Hole · Endless',
+      endlessTitle(tdCount(rows)) + ' · ' + sum(rows) + ' pts · ' + rows.length + ' snaps',
+      'How long can you keep the streak alive?',
+      url,
+    ].join('\n')
   const squares = rows.map((r) => driveMark(r)?.square).join('')
   const touchdowns = rows.filter((r) => r.goal).length
   const lost = rows.filter((r) => r.fumble).length

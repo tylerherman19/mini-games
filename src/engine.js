@@ -1,4 +1,4 @@
-import { pursue } from './defense.js?v=4'
+import { pursue } from './defense.js?v=8'
 import { GOAL, FPS, START, clamp, mix, blend, distance, pathFor, ease, pos } from './field.js?v=4'
 
 // Fixed steps keep the same route reproducible on high and low refresh rate displays.
@@ -60,6 +60,7 @@ function advanceBlockers(blue, red, t, level) {
   for (const b of blue) {
     if (b.lead !== undefined) {
       const d = red[b.lead]
+      if (d.action) continue
       if (b.sealUntil) {
         if (t < b.sealUntil) {
           d.x += 0.58 * b.sign * DT
@@ -86,7 +87,14 @@ function advanceBlockers(blue, red, t, level) {
   }
 }
 function snapshot(blue, red, runner, qb, t) {
-  const copy = (p) => ({ x: p.x, y: p.y, vx: p.vx, vy: p.vy, locked: p.locked })
+  const copy = (p) => {
+    const body = { x: p.x, y: p.y, vx: p.vx, vy: p.vy, locked: p.locked }
+    if (p.action) {
+      body.action = p.action
+      body.actionProgress = p.elapsed / p.ticks
+    }
+    return body
+  }
   return { t, blue: blue.map(copy), red: red.map(copy), runner: copy(runner), qb: copy(qb) }
 }
 function advanceRunner(runner, route, index, blue, t) {
@@ -123,6 +131,112 @@ function advanceRunner(runner, route, index, blue, t) {
 }
 const reach = (d, level) => (d.locked ? 0.74 + 0.023 * level : 1.08 + 0.018 * level)
 
+function commit(d, action, ticks, step, events) {
+  d.action = action
+  d.elapsed = 0
+  d.ticks = ticks
+  events.push({ type: action, num: d.num, step })
+}
+
+// Only a diving defender can still make contact. A missed dive or a
+// broken tackle costs a few steps to recover before pursuit resumes.
+function carryMomentum(d, step, level, events) {
+  if (++d.elapsed > d.ticks) {
+    if (d.action === 'dive') commit(d, 'miss', 38 - level, step, events)
+    else {
+      d.action = null
+      return false
+    }
+  }
+  if (d.action !== 'dive') {
+    d.vx *= 0.9
+    d.vy *= 0.9
+  }
+  d.x += d.vx * DT
+  d.y += d.vy * DT
+  return true
+}
+
+// Project only the two players' current velocities. Defenders cannot see
+// an upcoming route edit. Once airborne they cannot redirect their dive.
+function clearance(dx, dy, vx, vy, horizon) {
+  const t = clamp((dx * vx + dy * vy) / (vx * vx + vy * vy || 1), 0, horizon)
+  return length(dx - vx * t, dy - vy * t)
+}
+function attempt(d, runner, earlier, level, step, events) {
+  const dx = d.x - runner.x,
+    dy = d.y - runner.y
+  const gap = length(dx, dy)
+  if (gap > 3 || gap <= reach(d, level) || d.locked || d.action) return
+  const speed = length(d.vx, d.vy)
+  if (speed < 2.25) return
+  const forward = runner.vx * dx + runner.vy * dy
+  const closing = -(d.vx * dx + d.vy * dy) / gap
+  const path = clearance(dx, dy, runner.vx - d.vx, runner.vy - d.vy, 0.24)
+  // A change of direction must take a real collision off the table while
+  // the defender is committed to the old path. Small wiggles do nothing.
+  if (earlier && closing > 1.2 && path > reach(d, level) + 0.1) {
+    const oldSpeed = length(earlier.vx, earlier.vy),
+      now = length(runner.vx, runner.vy)
+    const turn = earlier.vx * runner.vx + earlier.vy * runner.vy
+    if (
+      oldSpeed > 4 &&
+      now > 3 &&
+      turn < oldSpeed * now * (0.91 - level * 0.01) &&
+      clearance(dx, dy, earlier.vx - d.vx, earlier.vy - d.vy, 0.31) < reach(d, level)
+    ) {
+      commit(d, 'juke', 24 - level, step, events)
+      return
+    }
+  }
+  if (
+    d.dived ||
+    runner.y < 0 ||
+    closing < 0.48 * speed ||
+    gap > 2.35 + level * 0.035 ||
+    gap < 1.5 ||
+    forward < -1.5 * gap ||
+    path < 0.85 ||
+    path > 1.9
+  )
+    return
+  // A diving defender aims at the runner's leading shoulder, with better
+  // anticipation on later drives. Square hits stay ordinary tackles.
+  const lead = 0.105 + 0.005 * level
+  const dive = velocity(runner.vx * lead - dx, runner.vy * lead - dy, 7.65 + level * 0.18)
+  if (dive.vx * d.vx + dive.vy * d.vy < speed * 3) return
+  Object.assign(d, dive)
+  d.dived = true
+  commit(d, 'dive', 13, step, events)
+}
+
+function breakTackle(d, runner, level, step, events) {
+  const speed = length(runner.vx, runner.vy)
+  if (speed < 6.7 + 0.13 * level || runner.vy < 4.5 || runner.rubTime || d.locked) return false
+  const dx = d.x - runner.x,
+    dy = d.y - runner.y
+  const gap = length(dx, dy)
+  const downhill = runner.vx * dx + runner.vy * dy
+  const closing = downhill - (d.vx * dx + d.vy * dy)
+  // A square hit or a fast crossing defender can wrap up even at speed.
+  if (
+    gap === 0 ||
+    downhill > speed * gap * (0.36 - level * 0.02) ||
+    closing > speed * gap * (0.88 - level * 0.025)
+  )
+    return false
+  // Knock the arm tackle aside, paying enough speed that a second defender
+  // can wrap up the runner. Two back-to-back breaks require room to rebuild.
+  Object.assign(d, velocity(dx, dy, 4))
+  commit(d, 'break', 26 - level, step, events)
+  runner.speed *= 0.62
+  runner.vx *= 0.62
+  runner.vy *= 0.62
+  return true
+}
+
+const recovering = (d) => d.action && d.action !== 'dive'
+
 // The first tackler stops the simulation. Count a second set of pads only
 // when the runner is driving into both and contact overlaps within 4 ticks.
 export function secondTackler(runner, hit, red, level) {
@@ -131,13 +245,12 @@ export function secondTackler(runner, hit, red, level) {
     (d.x - runner.x) * runner.vx + (d.y - runner.y) * runner.vy >= 0.5 * speed * distance(d, runner)
   if (speed <= 2.6 || !headOn(hit)) return
   return red.find((d) => {
-    if (d === hit || distance(d, runner) > 1.5 || !headOn(d)) return false
+    if (d === hit || recovering(d) || distance(d, runner) > 1.5 || !headOn(d)) return false
     const dx = d.x - runner.x,
       dy = d.y - runner.y
     const vx = runner.vx - d.vx,
       vy = runner.vy - d.vy
-    const t = clamp((dx * vx + dy * vy) / (vx * vx + vy * vy || 1), 0, 4 * DT)
-    return length(dx - vx * t, dy - vy * t) <= reach(d, level)
+    return clearance(dx, dy, vx, vy, 4 * DT) <= reach(d, level)
   })
 }
 
@@ -169,6 +282,9 @@ export function simulate(
   const runner = { ...START, vx: 0, vy: 5.5, speed: 5.5, rubTime: 0 }
   const frames = [],
     level = front.round - 1
+  const modern = front.modern === true
+  const events = [],
+    strides = []
   let lane = null,
     index = 1,
     hit = null,
@@ -180,6 +296,7 @@ export function simulate(
     const t = step * DT
     time = t
     for (const d of red) {
+      if (d.action && carryMomentum(d, step, level, events)) continue
       if (!blue.some((b) => b.lead !== undefined && red[b.lead] === d && b.sealUntil > t))
         followDefense(d, runner, t, level)
     }
@@ -187,21 +304,32 @@ export function simulate(
     Object.assign(qb, blend(front.qb.mesh, front.qb.finish, ease(t / 0.95)))
     index = advanceRunner(runner, route, index, blue, t)
     if (lane === null && runner.y >= 0) lane = runner.x
-    if (film) frames.push(snapshot(blue, red, runner, qb, t))
     if (runner.y >= goalY - 1e-6) {
+      if (film) frames.push(snapshot(blue, red, runner, qb, t))
       goal = true
       reason = 'touchdown'
       break
     }
     for (const d of red) {
+      if (recovering(d)) continue
       if (distance(d, runner) <= reach(d, level) + (runner.rubTime > 0.25 ? 0.23 : 0)) {
         const assist = secondTackler(runner, d, red, level)
+        if (modern && !assist && breakTackle(d, runner, level, step, events)) continue
         hit = { num: d.num, role: d.role, locked: d.locked, assist: assist?.num }
+        if (d.action === 'dive') hit.dive = true
         reason =
           assist && front.fumbleRoll < 1 / FUMBLE_ODDS ? 'fumble' : d.locked ? 'traffic' : 'tackle'
         break
       }
     }
+    if (modern && !hit) {
+      // Nine ticks (150 ms) of past motion capture a rounded cut, even
+      // across a read or a forced re-simulation with film disabled.
+      const earlier = strides[step % 9]
+      strides[step % 9] = { vx: runner.vx, vy: runner.vy }
+      for (const d of red) attempt(d, runner, earlier, level, step, events)
+    }
+    if (film) frames.push(snapshot(blue, red, runner, qb, t))
     if (hit) break
     // Replaying the committed inputs up to this tick preserves all 22 players'
     // velocities, pursuit angles and block timers. Only future targets change.
@@ -241,6 +369,7 @@ export function simulate(
     reads,
     remaining,
     guides,
+    ...(modern ? { events } : {}),
     adjustments,
   }
 }
@@ -256,7 +385,8 @@ export function summarize(run, points) {
       '#' + hit.num + ' and #' + hit.assist + ' knocked the ball loose. The defense recovered.'
   else if (hit) {
     const who = '#' + hit.num + ' (' + hit.role + ')'
-    if (stalled)
+    if (hit.dive) detail = who + ' dove across your path. Cut behind his launch angle to slip past.'
+    else if (stalled)
       detail =
         'Getting stuck behind #' + stalled + ' let ' + who + ' close in. Aim for the open shoulder.'
     else if (hit.locked)
@@ -287,6 +417,7 @@ export function summarize(run, points) {
               : 'Tackled',
     detail,
     points,
+    ...(run.events ? { events: run.events } : {}),
     adjustments: run.adjustments,
   }
 }

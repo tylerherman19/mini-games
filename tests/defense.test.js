@@ -9,7 +9,8 @@ const drives = [1, 2, 3, 4, 5]
 const lane = (front, x) => simulate(front, [{ x, y: 0 }], { film: false })
 
 test('all opening calls stand out on film and the highlighted defenders drive the action', () => {
-  const fronts = drives.map((drive) => frontFor(date, startDrive(drive)))
+  // Verify the five original opening assignments when replaying older games.
+  const fronts = drives.map((drive) => frontFor(date, startDrive(drive), 2))
   assert.equal(new Set(fronts.map((f) => f.call)).size, 5)
   assert.equal(new Set(fronts.map((f) => f.tip)).size, 5)
   for (const f of fronts) {
@@ -67,11 +68,11 @@ test('secondary stays below the stands on shortened fields and both hashes', () 
   }
 })
 
-test('one-tap lanes get harder across the five openers and cuts still beat the bear front', () => {
+test('original five openers preserve difficulty and routes for existing saves', () => {
   const totals = drives.map((drive) => {
     let yards = 0
     for (let seed = 1; seed <= 8; seed++) {
-      const f = frontFor(String(seed), startDrive(drive))
+      const f = frontFor(String(seed), startDrive(drive), 2)
       let touchdowns = 0
       for (let x = -10; x <= 10; x += 0.5) {
         yards += lane(f, x).yards

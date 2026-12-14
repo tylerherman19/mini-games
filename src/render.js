@@ -1,6 +1,6 @@
 import { guideAt } from './reads.js?v=4'
-import { stadium, player, ball, label } from './stadium.js?v=4'
-import { standardField, blend, ease, pathFor, START, clamp } from './field.js?v=4'
+import { stadium, player, ball, label } from './stadium.js?v=8'
+import { standardField, blend, ease, pathFor, START, clamp, FPS } from './field.js?v=4'
 
 const lime = '#d0ff54',
   dark = '#0c2030',
@@ -141,6 +141,20 @@ function beforeRun(p, snap) {
     locked: snap > 0.67 && (p.kind === 'line' || (p.assignment != null && p.num >= 60)),
   }
 }
+function skid(c, ground, feet, body) {
+  const u = body.actionProgress
+  const side = body.vx < 0 ? -1 : 1
+  const impact = body.action === 'break'
+  const radius = 8 + 26 * u
+  // A sharp gold burst on contact, or pale turf kicked up behind the cleats.
+  for (let i = 0; i < 7; i++) {
+    const x = impact ? Math.cos(i * 0.9) * radius : -side * (radius - (i % 3) * 6)
+    const y = impact ? -17 + Math.sin(i * 0.9) * radius : -4 * (i + 1) * u * (1 - u) - (i % 3)
+    const size = Math.round((4 - (i % 2)) * (1 - u))
+    c.fillStyle = i % 2 ? white : impact ? '#ffca49' : '#b7dc84'
+    c.fillRect(Math.round(ground.x + x), Math.round(feet + y), size, size)
+  }
+}
 function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
   const p = body.meta,
     isHB = p.role === 'HB',
@@ -152,34 +166,36 @@ function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
   const v = Math.hypot(body.vx, body.vy)
   const angle = Math.abs(body.vx) > Math.abs(body.vy) * 1.18
   const laying = stop && ((isHB && !goal) || (p.team && p.num === hit?.num))
-  const face = laying
-    ? body.vx < 0
-      ? 'left'
-      : 'right'
-    : body.locked
-      ? p.team
-        ? 'front'
-        : 'back'
-      : isQB && snap > 0.4
-        ? body.x < 0
-          ? 'left'
-          : 'right'
-        : snap === 1 && !body.live
-          ? p.team
-            ? 'front'
-            : 'back'
-          : v > 0.25 && angle
-            ? body.vx < 0
-              ? 'left'
-              : 'right'
-            : v > 0.4
-              ? body.vy < 0
-                ? 'front'
-                : 'back'
-              : p.team
-                ? 'front'
-                : 'back'
-  const moving = snap < 1 ? snap > 0.03 : body.live && v > 0.4 && !stop
+  const action = laying ? undefined : body.action
+  const face =
+    laying || action
+      ? body.vx < 0
+        ? 'left'
+        : 'right'
+      : body.locked
+        ? p.team
+          ? 'front'
+          : 'back'
+        : isQB && snap > 0.4
+          ? body.x < 0
+            ? 'left'
+            : 'right'
+          : snap === 1 && !body.live
+            ? p.team
+              ? 'front'
+              : 'back'
+            : v > 0.25 && angle
+              ? body.vx < 0
+                ? 'left'
+                : 'right'
+              : v > 0.4
+                ? body.vy < 0
+                  ? 'front'
+                  : 'back'
+                : p.team
+                  ? 'front'
+                  : 'back'
+  const moving = snap < 1 ? snap > 0.03 : body.live && v > 0.4 && !stop && !action
   const pose = laying
     ? isHB
       ? 'down'
@@ -191,6 +207,7 @@ function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
         : 'idle'
   const scale = (isHB ? 1.13 : isLine ? 1.03 : 0.95) * clamp(1 - body.y * 0.008, 0.84, 1.03)
   const feet = ground.y + (laying ? 7 : isHB ? 17 : 15) * scale
+  if (action && action !== 'dive') skid(c, ground, feet, body)
   if (isHB && pose === 'run' && !stop) {
     c.fillStyle = '#d9efac99'
     for (let i = 0; i < 4; i++) {
@@ -211,10 +228,41 @@ function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
     team: p.team,
     face,
     pose,
+    action,
+    actionProgress: body.actionProgress,
+    diveSlope: action && v ? -body.vy / v : 0,
     scale,
     ball: isHB && snap >= 1 && !loose,
     phase: p.num + t * (moving ? 18 : 3.7),
   })
+  c.restore()
+}
+const moves = {
+  juke: ['JUKE!', '#78efff'],
+  break: ['BREAK!', '#ffcb52'],
+  miss: ['MISS!', lime],
+}
+function moveTag(c, screen, run, frame) {
+  // Drive the callout from the displayed frame, including a held read or replay.
+  // Only the latest completed move is shown. A dive alone is not a miss.
+  const tick = Math.round(frame.t * FPS)
+  const move = run.events.findLast((e) => e.step <= tick && moves[e.type])
+  if (!move || tick - move.step >= 0.58 * FPS) return
+  const u = (tick - move.step) / (0.58 * FPS)
+  const anchor = screen(run.frames[move.step].runner)
+  const current = screen(frame.runner)
+  const [text, color] = moves[move.type]
+  const x = Math.round(clamp(anchor.x, 45, 435))
+  const y = Math.round(Math.min(434, anchor.y + 44 - ease(u) * 11))
+  if (Math.abs(current.y - y) < 31 && Math.abs(current.x - x) < 61) return
+  c.save()
+  c.globalAlpha = Math.min(1, (1 - u) * 6)
+  c.fillStyle = dark
+  c.fillRect(x - 40, y - 11, 80, 22)
+  c.fillStyle = color
+  c.fillRect(x - 40, y - 11, 3, 22)
+  c.fillRect(x + 37, y - 11, 3, 22)
+  label(c, text, x, y + 2, 10, color)
   c.restore()
 }
 function looseBall(c, runner, h, progress) {
@@ -271,6 +319,7 @@ export function paint(
     t = 0,
     stop = false,
     fumbleProgress = 1,
+    eventTags = true,
     read = false,
     scout = false,
     comparison,
@@ -345,6 +394,15 @@ export function paint(
   if (frame && read) pursuit(c, screen, red, arrows)
   if (read) drawRunnerMark(c, screen, runner, t, true)
   sprite(c, screen, runner, poseTime, snap, stop, run?.hit, run?.goal, loose)
+  if (
+    eventTags &&
+    frame &&
+    !stop &&
+    !scout &&
+    run?.events?.length &&
+    (!read || (!finger && !cursor && !points.length))
+  )
+    moveTag(c, screen, run, frame)
   if (loose) looseBall(c, runner, screen(runner), fumbleProgress)
   else if (!frame && snap < 1) {
     const snapOrigin = screen({ x: 0, y: 0 })

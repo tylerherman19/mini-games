@@ -1,6 +1,10 @@
 import { clamp, GOAL } from './field.js?v=4'
 
 export const DRIVES = 5
+// Only the live clock accelerates. Replay and the fixed simulation ticks stay uniform.
+export function drivePace(drive) {
+  return (10 + clamp(drive - 1, 0, 6)) / 10
+}
 export const TD_POINTS = [50, 45, 40, 36, 33, 30, 28, 26]
 // Saved games predating this scoring system must replay under their original rules.
 export const CLASSIC_POINTS = [50, 48, 46, 44, 42, 40, 38, 36]
@@ -18,9 +22,17 @@ export const downText = ({ down, ball, target }) =>
 export const finished = (rows) => rows.at(-1)?.after === null
 export const situationAt = (rows, round) => (round === 1 ? startDrive() : rows[round - 2].after)
 
+// Track the gap taken at the line, not where a late cut ended up.
+// Consecutive runs on one side attract support, including on the next drive.
+export function nextTendency(previous = 0, lane) {
+  if (Math.abs(lane) < 1.5) return 0
+  const side = Math.sign(lane)
+  return side * Math.min(3, previous * side > 0 ? Math.abs(previous) + 1 : 1)
+}
+
 // The target is a fixed yard line until a conversion. Keep extra yards on
 // a conversion and keep goal-to-go even if a loss backs us outside the ten.
-export function advance(before, run, points = TD_POINTS) {
+export function advance(before, run, points = TD_POINTS, { modern = false, endless = false } = {}) {
   if (run.reason === 'read') throw new Error('Still waiting for a cut')
   const { drive, play, ball: from, down, target, hash } = before
   const goal = run.goal
@@ -32,7 +44,8 @@ export function advance(before, run, points = TD_POINTS) {
     award = null
   if (goal || turnover) {
     award = goal ? touchdownPoints(play, points) : Math.max(0, GOAL - ball)
-    after = drive === DRIVES ? null : startDrive(drive + 1)
+    const gameOver = endless ? turnover : drive === DRIVES
+    after = gameOver ? null : startDrive(drive + 1)
   } else {
     after = {
       drive,
@@ -44,5 +57,6 @@ export function advance(before, run, points = TD_POINTS) {
       lastLane: run.lane ?? run.spot.x,
     }
   }
+  if (modern && after) after.tendency = nextTendency(before.tendency, run.lane ?? run.spot?.x ?? 0)
   return { before, after, first, goal, turnover, fumble, ball, award }
 }

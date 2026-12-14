@@ -1,8 +1,8 @@
-import { player } from './players.js'
+import { player } from './players.js?v=8'
 import { paintIcon } from './ui.js'
-import { pretty, recap, driveMark } from './season.js?v=7'
+import { pretty, recap, driveMark, tdCount } from './season.js?v=8'
 
-export function paintCard(canvas, day, rows, practice) {
+export function paintCard(canvas, day, rows, practice, endless = false) {
   const c = canvas.getContext('2d')
   canvas.width = 1080
   canvas.height = 816
@@ -35,7 +35,7 @@ export function paintCard(canvas, day, rows, practice) {
   paintIcon(c, 'hole', 58, 43, 5)
   text('WRONG HOLE', 148, 94, 'italic 800 56px Barlow', white)
   text(
-    practice ? 'PRACTICE' : pretty(day, true).toUpperCase(),
+    endless ? 'ENDLESS' : practice ? 'PRACTICE' : pretty(day, true).toUpperCase(),
     1024,
     90,
     '700 32px Archivo',
@@ -43,16 +43,22 @@ export function paintCard(canvas, day, rows, practice) {
     'right',
   )
   rect(55, 134, 970, 2, '#27354b')
-  text('FIVE DRIVES', 52, 230, 'italic 800 88px Barlow', white)
+  text(
+    endless ? tdCount(rows) + ' TD STREAK' : 'FIVE DRIVES',
+    52,
+    230,
+    'italic 800 88px Barlow',
+    white,
+  )
   c.font = 'italic 800 150px Barlow'
   const size = Math.min(150, Math.floor((706 * 150) / c.measureText(score.toUpperCase()).width))
   text(score.toUpperCase(), 52, 380, 'italic 800 ' + size + 'px Barlow', accent)
   text(detail, 59, 459, '500 38px Archivo', white)
   player(c, 903, 448, { face: 'right', scale: 6.9, pose: 'run', phase: 1.39, num: 26, ball: true })
-  for (const r of rows) {
-    if (r.award == null) continue
+  const drives = rows.filter((r) => r.award != null).slice(-5)
+  for (const [index, r] of drives.entries()) {
     const { drive, play } = r.before
-    const x = 56 + (drive - 1) * 196
+    const x = 56 + index * 196
     const { color } = driveMark(r)
     rect(x, 511, 181, 165, '#1b2435')
     text('DRIVE ' + drive, x + 90, 553, '700 27px Archivo', gray, 'center')
@@ -68,7 +74,13 @@ export function paintCard(canvas, day, rows, practice) {
     text(play + (play === 1 ? ' snap' : ' snaps'), x + 90, 653, '500 26px Archivo', white, 'center')
     rect(x, 676, 181, 10, color)
   }
-  text(practice ? 'PLAY THE DAILY' : 'CAN YOU BEAT IT?', 58, 767, 'italic 800 48px Barlow', white)
+  text(
+    endless ? 'BEAT MY STREAK' : practice ? 'PLAY THE DAILY' : 'CAN YOU BEAT IT?',
+    58,
+    767,
+    'italic 800 48px Barlow',
+    white,
+  )
   text('tylerherman19.github.io/mini-games', 1024, 763, '500 28px Archivo', gray, 'right')
   return canvas
 }
