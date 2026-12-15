@@ -17,7 +17,7 @@ export async function showHighlight(input, dialog, show, icon) {
   }
   dialog.addEventListener('close', cleanup, { once: true })
   try {
-    const { makeHighlight } = await import('./highlight.js?v=8')
+    const { makeHighlight } = await import('./highlight.js?v=9')
     const blob = await makeHighlight({ ...input, signal: work.signal }, (n) => {
       progress.value = n
     })
@@ -25,8 +25,7 @@ export async function showHighlight(input, dialog, show, icon) {
     const fileName =
       'wrong-hole-' +
       input.day +
-      '-drive-' +
-      snapshot.before.drive +
+      (input.long ? '-99yd' : '-drive-' + snapshot.before.drive) +
       '-snap-' +
       snapshot.before.play +
       '.gif'
@@ -38,20 +37,22 @@ export async function showHighlight(input, dialog, show, icon) {
     } catch {
       // Restricted browsers can still download the generated file.
     }
-    const result = snapshot.fumble
-      ? 'Fumble'
-      : snapshot.goal
-        ? 'Touchdown'
-        : snapshot.first
-          ? 'First down'
-          : snapshot.turnover
-            ? 'Turnover'
-            : 'Tackled'
+    const result = snapshot.safety
+      ? 'Safety'
+      : snapshot.fumble
+        ? 'Fumble'
+        : snapshot.goal
+          ? 'Touchdown'
+          : snapshot.first
+            ? 'First down'
+            : snapshot.turnover
+              ? 'Turnover'
+              : 'Tackled'
     selector('#heading').textContent = 'Highlight'
     slot.innerHTML =
       '<img class="film" alt="Animated replay of this run">' +
-      '<div class="film-info"><b>Drive ' +
-      snapshot.before.drive +
+      '<div class="film-info"><b>' +
+      (input.long ? '99 yd' : 'Drive ' + snapshot.before.drive) +
       ' · Snap ' +
       snapshot.before.play +
       '</b>' +

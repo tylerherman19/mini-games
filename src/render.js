@@ -1,6 +1,6 @@
-import { guideAt } from './reads.js?v=4'
-import { stadium, player, ball, label } from './stadium.js?v=8'
-import { standardField, blend, ease, pathFor, START, clamp, FPS } from './field.js?v=4'
+import { guideAt } from './reads.js?v=9'
+import { stadium, player, ball, label } from './stadium.js?v=9'
+import { standardField, cameraView, blend, ease, pathFor, START, clamp, FPS } from './field.js?v=9'
 
 const lime = '#d0ff54',
   dark = '#0c2030',
@@ -155,7 +155,7 @@ function skid(c, ground, feet, body) {
     c.fillRect(Math.round(ground.x + x), Math.round(feet + y), size, size)
   }
 }
-function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
+function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false, scroll = 0) {
   const p = body.meta,
     isHB = p.role === 'HB',
     isQB = p.role === 'QB',
@@ -205,7 +205,8 @@ function sprite(c, screen, body, t, snap, stop, hit, goal, loose = false) {
       : moving
         ? 'run'
         : 'idle'
-  const scale = (isHB ? 1.13 : isLine ? 1.03 : 0.95) * clamp(1 - body.y * 0.008, 0.84, 1.03)
+  const scale =
+    (isHB ? 1.13 : isLine ? 1.03 : 0.95) * clamp(1 - (body.y - scroll) * 0.008, 0.84, 1.03)
   const feet = ground.y + (laying ? 7 : isHB ? 17 : 15) * scale
   if (action && action !== 'dive') skid(c, ground, feet, body)
   if (isHB && pose === 'run' && !stop) {
@@ -330,8 +331,9 @@ export function paint(
   c.save()
   c.imageSmoothingEnabled = false
   c.lineCap = c.lineJoin = 'round'
-  const view = front.view ?? standardField
+  const view = cameraView(front.view ?? standardField, frame?.runner)
   const screen = view.screen
+  const scroll = (view.scroll ?? 0) / view.step
   stadium(c, view)
   const bodies = (list, live) =>
     list.map((p, i) => (live ? { meta: p, ...live[i], live: true } : beforeRun(p, snap)))
@@ -376,7 +378,7 @@ export function paint(
   const poseTime = frame && read ? frame.t : t
   for (const body of group) {
     if (frame && read && (!body.meta.team || body.y < runner.y - 1.5)) c.globalAlpha = 0.6
-    sprite(c, screen, body, poseTime, snap, stop, run?.hit, run?.goal)
+    sprite(c, screen, body, poseTime, snap, stop, run?.hit, run?.goal, false, scroll)
     c.globalAlpha = 1
   }
   if (!scout && !frame && !points.length) {
@@ -393,7 +395,27 @@ export function paint(
   }
   if (frame && read) pursuit(c, screen, red, arrows)
   if (read) drawRunnerMark(c, screen, runner, t, true)
-  sprite(c, screen, runner, poseTime, snap, stop, run?.hit, run?.goal, loose)
+  if (frame && run?.move && !stop && !read) {
+    const age = frame.t - run.move.step / FPS
+    if (age >= 0 && age < 0.34) {
+      const { x, y } = screen(runner)
+      const angle = { left: -Math.PI / 2, right: Math.PI / 2, up: 0, down: Math.PI }[run.move.dir]
+      const radius = 22 + age * 46
+      c.save()
+      c.globalAlpha = 1 - ease(age / 0.34)
+      ring(c, x, y + 16, radius, radius * 0.35, '#80efff', 3)
+      triangle(
+        c,
+        x + Math.sin(angle) * radius,
+        y - Math.cos(angle) * (radius + 6),
+        '#80efff',
+        7,
+        angle,
+      )
+      c.restore()
+    }
+  }
+  sprite(c, screen, runner, poseTime, snap, stop, run?.hit, run?.goal, loose, scroll)
   if (
     eventTags &&
     frame &&

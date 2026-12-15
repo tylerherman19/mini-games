@@ -1,10 +1,18 @@
-import { makeFront, fieldView } from './field.js?v=4'
-import { simulate, summarize } from './engine.js?v=8'
+import { makeFront, fieldView } from './field.js?v=9'
+import { simulate, summarize, validMove } from './engine.js?v=9'
 import { randomFor, sum } from './season.js?v=8'
-import { validRoute } from './route.js?v=4'
-import { configureDefense } from './defense.js?v=8'
-import { startDrive, advance, finished, DRIVES, TD_POINTS, CLASSIC_POINTS } from './downs.js?v=8'
-import { callFor } from './playbook.js?v=8'
+import { validRoute } from './route.js?v=9'
+import { configureDefense } from './defense.js?v=9'
+import {
+  startDrive,
+  advance,
+  finished,
+  longLevel,
+  DRIVES,
+  TD_POINTS,
+  CLASSIC_POINTS,
+} from './downs.js?v=9'
+import { callFor } from './playbook.js?v=9'
 
 export const CURRENT_RULES = 3
 
@@ -22,7 +30,9 @@ export function frontFor(seed, s, rules = CURRENT_RULES, endless = false) {
   const modern = rules === CURRENT_RULES
   const { scheme, variant } = modern ? callFor(seed, s) : { scheme: oldCall(seed, s) }
   const rand = randomFor('drive' + s.drive, seed, s.play)
-  const front = configureDefense(makeFront(scheme, rand), s, rand, variant)
+  // Scale pressure separately from the possession number on a long drive.
+  const pressure = s.long ? { ...s, drive: longLevel(s) } : s
+  const front = configureDefense(makeFront(scheme, rand), pressure, rand, variant)
   front.modern = modern
   front.endless = endless
   const classic = rules === 1
@@ -52,11 +62,12 @@ function validChanges(changes, view) {
   )
 }
 export function replayRun(front, row, film = true) {
-  return simulate(front, row.points, { film, adjustments: row.adjustments })
+  return simulate(front, row.points, { film, adjustments: row.adjustments, move: row.move })
 }
 export function pendingRun(front, pending) {
   if (
     !pending ||
+    (pending.move != null && (!front.modern || !validMove(pending.move))) ||
     !validRoute(pending.points, front.view) ||
     !pending.points.length ||
     !validChanges(pending.adjustments, front.view)
@@ -64,30 +75,34 @@ export function pendingRun(front, pending) {
     return null
   const run = simulate(front, pending.points, {
     adjustments: pending.adjustments,
+    move: pending.move,
     interactive: true,
   })
-  return run.reason === 'read' ? run : null
+  return run.reason === 'read' && (!pending.move || run.move) ? run : null
 }
 // Reconstruct spots, downs and awards from player decisions. No saved
 // scoreboard, ball position or result is authoritative.
-export function restore(seed, save, endless = false) {
+export function restore(seed, save, endless = false, long = false) {
   const empty = { rows: [], phase: 'pre', draft: [], rules: CURRENT_RULES }
   const routes = save?.routes
   if (!Array.isArray(routes) || (!endless && routes.length > DRIVES * 8)) return empty
   // Unversioned games already underway keep their original scoring and
   // possession sequence. Never introduce a turnover into a saved route.
   const started = routes.length || save.pending || save.draft?.length
-  const rules = started && !endless ? (save.rules ?? 1) : CURRENT_RULES
+  const rules = started && !endless && !long ? (save.rules ?? 1) : CURRENT_RULES
   if (![1, 2, CURRENT_RULES].includes(rules)) return empty
   const rows = []
-  let s = startDrive()
+  let s = startDrive(1, long)
   for (const [i, points] of routes.entries()) {
     if (!s) return empty
     const front = frontFor(seed, s, rules, endless)
     const adjustments = save.changes?.[i] ?? []
     if (!validRoute(points, front.view) || !points.length || !validChanges(adjustments, front.view))
       return empty
-    const run = replayRun(front, { points, adjustments }, false)
+    const move = save.moves?.[i]
+    if (move != null && (!front.modern || !validMove(move))) return empty
+    const run = replayRun(front, { points, adjustments, move }, false)
+    if (move && !run.move) return empty
     const row = scorePlay(front, run, points)
     rows.push(row)
     s = row.after
@@ -113,6 +128,7 @@ export function saved(rows, phase, draft = [], pending = null, rules = CURRENT_R
     rules,
     routes: rows.map((row) => row.points),
     changes: rows.map((row) => row.adjustments || []),
+    moves: rows.map((row) => row.move ?? null),
     pending: phase === 'draw' ? pending : null,
     phase,
     draft: phase === 'draw' ? draft : [],

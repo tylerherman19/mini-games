@@ -2,7 +2,7 @@ import { player } from './players.js?v=8'
 import { paintIcon } from './ui.js'
 import { pretty, recap, driveMark, tdCount } from './season.js?v=8'
 
-export function paintCard(canvas, day, rows, practice, endless = false) {
+export function paintCard(canvas, day, rows, practice, endless = false, long = false, best = 0) {
   const c = canvas.getContext('2d')
   canvas.width = 1080
   canvas.height = 816
@@ -35,7 +35,13 @@ export function paintCard(canvas, day, rows, practice, endless = false) {
   paintIcon(c, 'hole', 58, 43, 5)
   text('WRONG HOLE', 148, 94, 'italic 800 56px Barlow', white)
   text(
-    endless ? 'ENDLESS' : practice ? 'PRACTICE' : pretty(day, true).toUpperCase(),
+    long
+      ? '99-YARD CHALLENGE'
+      : endless
+        ? 'ENDLESS'
+        : practice
+          ? 'PRACTICE'
+          : pretty(day, true).toUpperCase(),
     1024,
     90,
     '700 32px Archivo',
@@ -43,6 +49,52 @@ export function paintCard(canvas, day, rows, practice, endless = false) {
     'right',
   )
   rect(55, 134, 970, 2, '#27354b')
+  player(c, 903, 448, { face: 'right', scale: 6.9, pose: 'run', phase: 1.39, num: 26, ball: true })
+  const link = 'tylerherman19.github.io/mini-games'
+  if (long) {
+    const last = rows.at(-1)
+    const distance = last.award
+    const ending = last.goal
+      ? 'TOUCHDOWN'
+      : last.safety
+        ? 'SAFETY'
+        : last.fumble
+          ? 'FUMBLE'
+          : 'STOPPED ON DOWNS'
+    const snaps = rows.length + (rows.length === 1 ? ' snap' : ' snaps')
+    const longest = Math.max(...rows.map((r) => r.value))
+    text(ending, 52, 230, 'italic 800 88px Barlow', white, 'left', 702)
+    text(distance + ' / 99 YD', 52, 380, 'italic 800 150px Barlow', accent, 'left', 706)
+    text(
+      snaps + ' · Longest run ' + longest + ' yd',
+      59,
+      459,
+      '500 38px Archivo',
+      white,
+      'left',
+      690,
+    )
+    // Map 0…99 yards gained onto the field from our 1 to their goal line.
+    const x = (yard) => 60 + yard * 9.6
+    rect(56, 508, 968, 182, '#1b2435')
+    rect(60, 512, 960, 100, '#253b46')
+    rect(x(1), 512, distance * 9.6, 100, '#3d7c58')
+    for (let i = 10; i < 100; i += 10) {
+      rect(x(i) - 1, 512, 2, 100, '#92b2b6')
+      for (const sign of [-1, 1]) {
+        for (let tick = 1; tick <= 4; tick++) {
+          rect(x(i + sign * tick) - 1, 556, 2, 12, '#92b2b6')
+        }
+      }
+    }
+    rect(x(1 + distance) - 4, 508, 8, 108, accent)
+    text('OWN 1', 73, 664, '700 27px Archivo', gray)
+    text('BEST ' + Math.max(best, distance) + ' YD', 540, 664, '700 27px Archivo', accent, 'center')
+    text('GOAL', 1007, 664, '700 27px Archivo', gray, 'right')
+    text('CAN YOU GO ALL 99?', 58, 767, 'italic 800 48px Barlow', white, 'left', 389)
+    text(link + '/#99', 1024, 763, '500 28px Archivo', gray, 'right', 547)
+    return canvas
+  }
   text(
     endless ? tdCount(rows) + ' TD STREAK' : 'FIVE DRIVES',
     52,
@@ -54,7 +106,6 @@ export function paintCard(canvas, day, rows, practice, endless = false) {
   const size = Math.min(150, Math.floor((706 * 150) / c.measureText(score.toUpperCase()).width))
   text(score.toUpperCase(), 52, 380, 'italic 800 ' + size + 'px Barlow', accent)
   text(detail, 59, 459, '500 38px Archivo', white)
-  player(c, 903, 448, { face: 'right', scale: 6.9, pose: 'run', phase: 1.39, num: 26, ball: true })
   const drives = rows.filter((r) => r.award != null).slice(-5)
   for (const [index, r] of drives.entries()) {
     const { drive, play } = r.before
@@ -81,7 +132,7 @@ export function paintCard(canvas, day, rows, practice, endless = false) {
     'italic 800 48px Barlow',
     white,
   )
-  text('tylerherman19.github.io/mini-games', 1024, 763, '500 28px Archivo', gray, 'right')
+  text(link, 1024, 763, '500 28px Archivo', gray, 'right')
   return canvas
 }
 // The share sheet gets the challenge URL separately. Copy includes it on

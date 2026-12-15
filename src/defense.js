@@ -1,4 +1,4 @@
-import { fieldView } from './field.js?v=4'
+import { fieldView } from './field.js?v=9'
 
 // Personnel and blocking matchups come from makeFront. The coordinator's call
 // changes where those players line up, attack, shed blocks and take pursuit.

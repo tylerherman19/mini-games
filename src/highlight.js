@@ -1,8 +1,8 @@
-import { paint } from './render.js?v=8'
+import { paint } from './render.js?v=9'
 import { paintIcon } from './ui.js'
 import { gifWriter } from './gif.js?v=8'
-import { FPS } from './field.js?v=4'
-import { downText } from './downs.js?v=8'
+import { FPS } from './field.js?v=9'
+import { downText } from './downs.js?v=9'
 import { pretty } from './season.js?v=8'
 
 const width = 480,
@@ -22,10 +22,20 @@ export function timeline(run) {
   const shots = []
   for (let i = 0; i < 7; i++) shots.push({ snap: i / 7, delay: i === 0 ? 24 : 6 })
   const final = run.frames.length - 1
+  // Keep long breakaways compact without skipping a changed route or a live cut.
   const frames = Math.min(80, Math.ceil(((final / FPS) * 100) / 6))
+  const steps = new Set()
+  for (let i = 0; i < frames; i++) steps.add(Math.floor((i * final) / frames))
+  for (const guide of run.guides) {
+    if (guide.from < final) steps.add(guide.from)
+  }
+  if (run.move) {
+    for (let offset = 0; offset <= 18 && run.move.step + offset < final; offset += 3) {
+      steps.add(run.move.step + offset)
+    }
+  }
   let guide = 1
-  for (let i = 0; i < frames; i++) {
-    const step = Math.floor((i * final) / frames)
+  for (const step of [...steps].sort((a, b) => a - b)) {
     const cut = step >= run.guides[guide]?.from
     if (cut) guide++
     shots.push({ snap: 1, step, delay: cut ? 20 : 6 })
@@ -45,6 +55,7 @@ export function timeline(run) {
 
 function caption({ run, row }, { step, stop }) {
   if (stop) {
+    if (row.safety) return 'SAFETY'
     if (row.fumble) return 'FUMBLE!'
     if (row.goal) return run.yards + ' YD TOUCHDOWN'
     if (row.turnover) return 'TURNOVER'
@@ -57,7 +68,7 @@ function caption({ run, row }, { step, stop }) {
   return downText(row.before).toUpperCase()
 }
 
-function branding(c, { row, score, day, endless, practice, url }) {
+function branding(c, { row, score, day, endless, practice, long, url }) {
   const rect = (x, y, w, h, color) => {
     c.fillStyle = color
     c.fillRect(x, y, w, h)
@@ -68,9 +79,15 @@ function branding(c, { row, score, day, endless, practice, url }) {
     c.textAlign = right ? 'right' : 'left'
     c.fillText(str, x, y, max)
   }
-  const mode = endless ? 'ENDLESS' : practice ? 'PRACTICE' : 'DAILY · ' + pretty(day).toUpperCase()
+  const mode = long
+    ? '99-YARD CHALLENGE'
+    : endless
+      ? 'ENDLESS'
+      : practice
+        ? 'PRACTICE'
+        : 'DAILY · ' + pretty(day).toUpperCase()
   const link = new URL(url || '', 'https://tylerherman19.github.io/mini-games/')
-  // Never print the query string, challenge score or fragment on the card.
+  // Only display the fixed mode suffix. Leave challenge data out of the link.
   const site = (link.host + link.pathname).replace(/\/$/, '')
   rect(0, 0, width, height, navy)
   rect(0, 0, width, 4, lime)
@@ -78,11 +95,12 @@ function branding(c, { row, score, day, endless, practice, url }) {
   text('WRONG', 73, 52, 42, white, 131, false, true)
   const next = 73 + Math.min(131, c.measureText('WRONG').width) + 8
   text('HOLE', next, 52, 42, lime, 92, false, true)
-  text(score + (endless ? ' TD' : ' PTS'), 463, 38, 34, white, 142, true, true)
+  text(score + (long ? '/99 YD' : endless ? ' TD' : ' PTS'), 463, 38, 34, white, 142, true, true)
   text(mode, 463, 60, 18, gray, 142, true)
-  text('DRIVE ' + row.before.drive + ' · SNAP ' + row.before.play, 16, 550, 19, gray, 180)
+  const origin = long ? '99 YD' : 'DRIVE ' + row.before.drive
+  text(origin + ' · SNAP ' + row.before.play, 16, 550, 19, gray, 180)
   text('CAN YOU BEAT IT?', 464, 555, 27, white, 218, true, true)
-  text(site, 464, 582, 17, gray, 218, true)
+  text(site + (long ? '/#99' : ''), 464, 582, 17, gray, 218, true)
   return (label, progress, lost) => {
     rect(0, bottom, width, 4, '#303c51')
     rect(0, bottom, Math.round(width * progress), 4, lost ? red : lime)

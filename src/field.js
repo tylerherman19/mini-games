@@ -10,17 +10,40 @@ export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 // Ball and target count back from the goal line. Each snap has its own
 // yard coordinates, centered on the ball. Turf, players and touch input
 // all use the same projection, including on a hash or inside the five.
-export function fieldView({ ball = GOAL, target = 10, hash = 0, down = 1 } = {}) {
-  const line = 320 - Math.max(0, 20 - ball) * 7.8
-  const step = ball >= 20 ? 260 / ball : 13 + 0.4 * (20 - ball)
+export function fieldView(
+  { ball = GOAL, target = 10, hash = 0, down = 1, long = false } = {},
+  scroll = 0,
+) {
+  const line = 320 + scroll - Math.max(0, 20 - ball) * 7.8
+  const step = ball >= 20 ? (long ? 13 : 260 / ball) : 13 + 0.4 * (20 - ball)
   const goal = line - step * ball
-  const width = (y) => 15.35 - (0.112 * y * step) / 13
+  const width = (y) => 15.35 - (0.112 * (y * step - scroll)) / 13
   const screen = ({ x, y }) => ({ x: 240 + (x + hash) * width(y), y: line - step * y })
   const world = (x, y) => {
     const v = clamp((line - y) / step, -7.2, ball)
     return { x: clamp((x - 240) / width(v), -EDGE + 0.25, EDGE - 0.25) - hash, y: v }
   }
-  return { ball, target, hash, down, line, step, goal, screen, world }
+  return {
+    ball,
+    target,
+    hash,
+    down,
+    line,
+    step,
+    goal,
+    screen,
+    world,
+    ...(long ? { long, scroll } : {}),
+  }
+}
+
+// Hold through both cuts. Follow the runner after six yards, then let him
+// sprint into the goal line with the final twenty yards framed as usual.
+// The route, hash and all actors stay in the original snap's coordinates.
+export function cameraView(view, runner) {
+  if (!view.long || !runner || view.ball <= GOAL) return view
+  const scroll = Math.round(clamp(runner.y - 6, 0, view.ball - GOAL) * view.step)
+  return scroll === view.scroll ? view : fieldView(view, scroll)
 }
 export const standardField = fieldView()
 export const { screen, world } = standardField
