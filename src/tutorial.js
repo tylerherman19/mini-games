@@ -1,5 +1,5 @@
 import { player, rect } from './players.js?v=8'
-import { blend, clamp } from './field.js?v=4'
+import { blend, clamp } from './field.js?v=9'
 import { dayOf } from './season.js?v=8'
 
 const guideKey = 'wrong-hole:swipe-guide'

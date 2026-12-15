@@ -10,6 +10,7 @@ The blue line marks the new spot. The down box moves with it, while the chains s
 
 - **Daily** gives everyone the same five opening calls. A new playbook arrives at midnight Central time.
 - **Practice** draws a fresh set of defenses each game. Each session is separate from daily stats.
+- **[99 yards](https://tylerherman19.github.io/mini-games/#99)** gives you one possession from your own 1. Reach the gold line to earn a new set of downs. A safety, lost fumble or failed fourth down ends the attempt. Your best is net yards until you score, then the fewest snaps to go all 99. This mode saves separately and gets faster as you earn first downs downfield.
 - **[Endless](https://tylerherman19.github.io/mini-games/#endless)** starts a new drive after every touchdown. A lost fumble or a turnover on downs ends your streak. You can switch modes and come back to a streak in progress. This browser keeps your best streak.
 
 Both the handoff and the live run speed up on each drive. The first five go from **1×** to **1.1×**, **1.2×**, **1.3×** and **1.4×**. Endless reaches **1.5×** on Drive 6 and stays at **1.6×** from Drive 7 onward. Each pause gives you unlimited time to read the defense. Slow-motion replay stays at 0.6×.
@@ -37,6 +38,8 @@ The swipe demonstration appears at the first handoff of the day. Choose **Contin
 3. **Secondary** — Reach open field for one last chance to change direction as the safeties close in. A tackle at any point ends the carry.
 
 Choose **Run it** for the staged reads or **Run full route** to play through without stopping. At a pause, double-tap #26 to keep going on your original route. **Finish run** commits your current plan through the last read.
+
+**One live move per carry.** In motion, swipe left or right anywhere on the field to juke, up to lower your shoulder, or down to hesitate. You can also tap a move or press an arrow key. The game briefly slows before contact. Skipping the move follows the drawn route. The two usual pauses still let you change the remaining route, even after a move. Saved plays and highlights reproduce the timing of your swipe.
 
 Carry speed into glancing contact to break an arm tackle. Time a sharp change of direction as a defender commits to make him miss. A defender who dives past you needs time to get back up.
 

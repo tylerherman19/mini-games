@@ -1,5 +1,17 @@
-import { pursue } from './defense.js?v=8'
-import { GOAL, FPS, START, clamp, mix, blend, distance, pathFor, ease, pos } from './field.js?v=4'
+import { pursue } from './defense.js?v=9'
+import {
+  GOAL,
+  FPS,
+  EDGE,
+  START,
+  clamp,
+  mix,
+  blend,
+  distance,
+  pathFor,
+  ease,
+  pos,
+} from './field.js?v=9'
 
 // Fixed steps keep the same route reproducible on high and low refresh rate displays.
 const DT = 1 / FPS
@@ -28,7 +40,7 @@ function block(p, time) {
   p.y = mix(p.mesh.y, p.finish.y, a) + Math.sin(12 * time + p.num) * 0.056 * a
   p.locked = true
 }
-function followDefense(d, runner, t, level) {
+function followDefense(d, runner, t, level, long) {
   // Pursuit is limited both by the defender's read time and turning radius.
   // Deep safeties close downfield before taking an angle on the runner.
   const safety = d.kind === 'safety',
@@ -47,7 +59,11 @@ function followDefense(d, runner, t, level) {
   d.locked = false
   const call = pursue(d, runner, t, level)
   if (call) return moveTowards(d, call.target, call.speed, call.accel)
-  const speed = (safety ? 5.2 : isDL ? 4.65 : 5.14) + 0.29 * level
+  // On a long field a corner can still chase down a breakaway. Ease into
+  // sprint speed only after the runner clears the second level.
+  const pursuit = (safety ? 5.2 : isDL ? 4.65 : 5.14) + 0.29 * level
+  const sprint = (safety ? 9.25 : d.kind === 'cb' ? 9.9 : isDL ? 6.55 : 7.85) + 0.07 * level
+  const speed = long ? mix(pursuit, sprint, ease((runner.y - 9) / 9)) : pursuit
   const look = clamp(distance(d, runner) / (speed + 6), 0, safety ? 0.4 : 0.32)
   const target = pos(runner.x + runner.vx * look, runner.y + runner.vy * look * 0.67)
   if (blitz && t < 0.42) {
@@ -97,7 +113,45 @@ function snapshot(blue, red, runner, qb, t) {
   }
   return { t, blue: blue.map(copy), red: red.map(copy), runner: copy(runner), qb: copy(qb) }
 }
-function advanceRunner(runner, route, index, blue, t) {
+const LONG_TICKS = FPS * 20
+export function validMove(move) {
+  return (
+    !!move &&
+    Number.isInteger(move.step) &&
+    move.step >= 0 &&
+    move.step < LONG_TICKS &&
+    ['left', 'right', 'up', 'down'].includes(move.dir)
+  )
+}
+
+// Displace a short section of the already committed route. Preserve the
+// remaining bends and finish on the planned line rather than a new heading.
+function sidestep(runner, route, index, dir, hash) {
+  const path = [pos(runner.x, runner.y)]
+  const side = dir === 'left' ? -1 : 1
+  let along = 0
+  for (let i = index; i < route.length; i++) {
+    const a = i === index ? runner : route[i - 1]
+    const b = route[i]
+    const span = distance(a, b)
+    // The outside foot plants after one yard, then the runner curves back.
+    for (const at of [1, 1.5, 5]) {
+      if (at > along && at < along + span) add(blend(a, b, (at - along) / span), at)
+    }
+    along += span
+    add(b, along)
+    if (along >= 5) return path.concat(route.slice(i + 1))
+  }
+  return path
+
+  function add(point, at) {
+    const offset = side * 2.35 * clamp(Math.min(at, (5 - at) / 3.5), 0, 1)
+    const x = clamp(point.x + hash + offset, -EDGE + 0.2, EDGE - 0.2) - hash
+    path.push(pos(x, point.y))
+  }
+}
+
+function advanceRunner(runner, route, index, blue, hesitate) {
   const last = route.length - 1
   while (index < last && distance(runner, route[index]) < 0.12) index++
   let to = route[index],
@@ -108,6 +162,7 @@ function advanceRunner(runner, route, index, blue, t) {
   const change = clamp((runner.vx * dx + runner.vy * dy) / dist / (runner.speed || 1), -1, 1)
   runner.speed = Math.min(8.72, runner.speed + 12.5 * DT)
   if (change < 0.9) runner.speed *= 0.69 + 0.31 * Math.max(0, change)
+  if (hesitate) runner.speed = Math.max(1.2, runner.speed - 1.75)
   let rub = false
   for (const b of blue) {
     const relX = runner.x - b.x,
@@ -210,19 +265,23 @@ function attempt(d, runner, earlier, level, step, events) {
   commit(d, 'dive', 13, step, events)
 }
 
-function breakTackle(d, runner, level, step, events) {
+function breakTackle(d, runner, level, step, events, shoulder, long) {
   const speed = length(runner.vx, runner.vy)
-  if (speed < 6.7 + 0.13 * level || runner.vy < 4.5 || runner.rubTime || d.locked) return false
+  const minSpeed = (shoulder ? 5.6 : 6.7) + 0.13 * level
+  if (speed < minSpeed || runner.vy < 4.5 || runner.rubTime || d.locked) return false
   const dx = d.x - runner.x,
     dy = d.y - runner.y
   const gap = length(dx, dy)
   const downhill = runner.vx * dx + runner.vy * dy
   const closing = downhill - (d.vx * dx + d.vy * dy)
+  // In the open field a chaser who closes directly from behind has both
+  // arms on the runner. Side contact can still be shrugged off.
+  if (long && runner.y > 15 && downhill < -0.55 * speed * gap) return false
   // A square hit or a fast crossing defender can wrap up even at speed.
   if (
     gap === 0 ||
-    downhill > speed * gap * (0.36 - level * 0.02) ||
-    closing > speed * gap * (0.88 - level * 0.025)
+    downhill > speed * gap * ((shoulder ? 0.78 : 0.36) - level * 0.02) ||
+    closing > speed * gap * ((shoulder ? 1.2 : 0.88) - level * 0.025)
   )
     return false
   // Knock the arm tackle aside, paying enough speed that a second defender
@@ -267,7 +326,7 @@ export function spotYards(y, goal, toGain) {
 export function simulate(
   front,
   points,
-  { film = true, interactive = false, adjustments = [] } = {},
+  { film = true, interactive = false, adjustments = [], move } = {},
 ) {
   const goalY = front.view?.ball ?? GOAL
   const toGain = goalY - (front.view?.target ?? 10)
@@ -283,6 +342,10 @@ export function simulate(
   const frames = [],
     level = front.round - 1
   const modern = front.modern === true
+  const long = front.situation?.long === true
+  const limit = long ? LONG_TICKS : FPS * 8
+  const input = modern && validMove(move) ? move : null
+  let used = null
   const events = [],
     strides = []
   let lane = null,
@@ -292,17 +355,29 @@ export function simulate(
     reason = 'whistle',
     time = 0
   if (film) frames.push(snapshot(blue, red, runner, qb, 0))
-  for (let step = 1; step <= FPS * 8; step++) {
+  for (let step = 1; step <= limit; step++) {
     const t = step * DT
     time = t
     for (const d of red) {
       if (d.action && carryMomentum(d, step, level, events)) continue
       if (!blue.some((b) => b.lead !== undefined && red[b.lead] === d && b.sealUntil > t))
-        followDefense(d, runner, t, level)
+        followDefense(d, runner, t, level, long)
     }
     advanceBlockers(blue, red, t, level)
     Object.assign(qb, blend(front.qb.mesh, front.qb.finish, ease(t / 0.95)))
-    index = advanceRunner(runner, route, index, blue, t)
+    // Apply after the displayed tick and any route edit at that tick. A
+    // read that stops before this point cannot accidentally spend a move.
+    if (input && step === input.step + 1) {
+      used = { step: input.step, dir: input.dir }
+      if (used.dir === 'left' || used.dir === 'right') {
+        route = sidestep(runner, route, index, used.dir, front.view?.hash ?? 0)
+        guides.push({ from: step, path: route })
+        index = 1
+      }
+    }
+    const hesitate = used?.dir === 'down' && step - used.step <= 14
+    const shoulder = used?.dir === 'up' && step - used.step <= 21
+    index = advanceRunner(runner, route, index, blue, hesitate)
     if (lane === null && runner.y >= 0) lane = runner.x
     if (runner.y >= goalY - 1e-6) {
       if (film) frames.push(snapshot(blue, red, runner, qb, t))
@@ -314,7 +389,8 @@ export function simulate(
       if (recovering(d)) continue
       if (distance(d, runner) <= reach(d, level) + (runner.rubTime > 0.25 ? 0.23 : 0)) {
         const assist = secondTackler(runner, d, red, level)
-        if (modern && !assist && breakTackle(d, runner, level, step, events)) continue
+        if (modern && !assist && breakTackle(d, runner, level, step, events, shoulder, long))
+          continue
         hit = { num: d.num, role: d.role, locked: d.locked, assist: assist?.num }
         if (d.action === 'dive') hit.dive = true
         reason =
@@ -333,7 +409,7 @@ export function simulate(
     if (hit) break
     // Replaying the committed inputs up to this tick preserves all 22 players'
     // velocities, pursuit angles and block timers. Only future targets change.
-    if (reads.length < windows.length && runner.y >= windows[reads.length] && step < FPS * 8) {
+    if (reads.length < windows.length && runner.y >= windows[reads.length] && step < limit) {
       const levelIndex = reads.length
       reads.push(step)
       const origin = pos(runner.x, runner.y)
@@ -353,7 +429,15 @@ export function simulate(
       }
     }
   }
-  const yards = spotYards(runner.y, goalY, toGain)
+  let yards = spotYards(runner.y, goalY, toGain)
+  // The handoff can be in our own end zone. Only the final spot counts.
+  if (long && reason !== 'read') {
+    const ownGoal = goalY - 100
+    if (runner.y <= ownGoal) {
+      yards = ownGoal
+      if (reason !== 'fumble') reason = 'safety'
+    } else yards = Math.max(ownGoal + 1, yards)
+  }
   return {
     lane: lane ?? runner.x,
     toGain,
@@ -370,6 +454,7 @@ export function simulate(
     remaining,
     guides,
     ...(modern ? { events } : {}),
+    ...(used ? { move: used } : {}),
     adjustments,
   }
 }
@@ -378,8 +463,10 @@ export function summarize(run, points) {
   if (run.reason === 'read') throw new Error('A carry awaiting a decision cannot be scored')
   const { yards, goal, hit, brushed, stalled } = run
   const fumble = run.reason === 'fumble'
+  const safety = run.reason === 'safety'
   let detail
   if (goal) detail = 'You crossed the goal line.'
+  else if (safety) detail = 'Down in your own end zone. Cross your goal line before cutting wide.'
   else if (fumble)
     detail =
       '#' + hit.num + ' and #' + hit.assist + ' knocked the ball loose. The defense recovered.'
@@ -399,25 +486,32 @@ export function summarize(run, points) {
       detail = who + ' cut off your angle. A late change of direction can take away his leverage.'
     else if (yards < 2) detail = who + ' filled the gap. Cut earlier or take it around the edge.'
     else detail = who + ' chased you down. A tighter path gives him less time to close.'
-  } else detail = 'The whistle ended the play after eight seconds.'
+  } else
+    detail =
+      run.time > 8
+        ? 'The whistle ended the play after 20 seconds.'
+        : 'The whistle ended the play after eight seconds.'
   return {
     value: yards,
     grade: fumble ? 0 : yards >= run.toGain ? 2 : yards >= 4 ? 1 : 0,
     stat: signed(yards) + ' yd',
-    title: fumble
-      ? 'Fumble!'
-      : goal
-        ? 'Touchdown!'
-        : yards >= run.toGain
-          ? 'First down'
-          : yards < 0
-            ? 'Stuffed'
-            : yards === 0
-              ? 'No gain'
-              : 'Tackled',
+    title: safety
+      ? 'Safety'
+      : fumble
+        ? 'Fumble!'
+        : goal
+          ? 'Touchdown!'
+          : yards >= run.toGain
+            ? 'First down'
+            : yards < 0
+              ? 'Stuffed'
+              : yards === 0
+                ? 'No gain'
+                : 'Tackled',
     detail,
     points,
     ...(run.events ? { events: run.events } : {}),
+    ...(run.move ? { move: run.move } : {}),
     adjustments: run.adjustments,
   }
 }

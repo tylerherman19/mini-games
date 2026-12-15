@@ -23,17 +23,38 @@ import {
   scoreHistory,
   replayRun,
   pendingRun,
-} from './drive.js?v=8'
-import { downText, finished, situationAt, DRIVES, drivePace, touchdownPoints } from './downs.js?v=8'
-import { FPS } from './field.js?v=4'
-import { simulate, signed, readWindows, spotYards, FUMBLE_ODDS } from './engine.js?v=8'
-import { readDefense } from './reads.js?v=8'
-import { RouteEditor } from './route.js?v=4'
-import { paint } from './render.js?v=8'
+} from './drive.js?v=9'
+import {
+  downText,
+  finished,
+  situationAt,
+  DRIVES,
+  drivePace,
+  touchdownPoints,
+  longLevel,
+  longYards,
+} from './downs.js?v=9'
+import { labels, direction, reaction, advanceTime, playPlan } from './live.js?v=9'
+import {
+  SAVE99,
+  BEST99,
+  bestDrive,
+  spot as yardLine,
+  recordText,
+  meter,
+  result99,
+  report99,
+  share99,
+} from './challenge.js?v=9'
+import { FPS, cameraView } from './field.js?v=9'
+import { simulate, signed, readWindows, spotYards, FUMBLE_ODDS } from './engine.js?v=9'
+import { readDefense } from './reads.js?v=9'
+import { RouteEditor } from './route.js?v=9'
+import { paint } from './render.js?v=9'
 import { icon } from './ui.js'
-import { shareScore, paintCard, download } from './share.js?v=8'
-import { demo, animateSwipe, offerDailyGuide } from './tutorial.js?v=8'
-import { showHighlight } from './clip-dialog.js?v=8'
+import { shareScore, paintCard, download } from './share.js?v=9'
+import { demo, animateSwipe, offerDailyGuide } from './tutorial.js?v=9'
+import { showHighlight } from './clip-dialog.js?v=9'
 import { sound, setSound, unlock } from './audio.js'
 
 const $ = (s) => document.querySelector(s)
@@ -112,6 +133,7 @@ let today = dayOf(),
   mode,
   rules,
   endless,
+  long,
   seed,
   rows,
   round,
@@ -145,6 +167,11 @@ function updateSound() {
   b.setAttribute('aria-label', (b.title = audio ? 'Mute sound' : 'Enable sound'))
   b.setAttribute('aria-pressed', String(audio))
 }
+const saveKey = () => (long ? SAVE99 : endless ? ENDLESS_SAVE : storageKey(day))
+const best99 = () => bestDrive(read(BEST99))
+const pace = () => drivePace(long ? longLevel(front.situation) : front.situation.drive)
+const urlMode = () =>
+  location.hash === '#99' ? 'long' : location.hash === '#endless' ? 'endless' : 'daily'
 function ahead(previous) {
   const count = previous?.routes?.length ?? 0
   if (count !== rows.length) return count > rows.length
@@ -154,18 +181,22 @@ function ahead(previous) {
 }
 function persist(to = phase, draft = editor.points) {
   if (mode === 'practice' || alternate || reviewing) return
-  const key = endless ? ENDLESS_SAVE : storageKey(day)
-  if (!endless && ahead(read(key))) return
+  const key = saveKey()
+  if (mode === 'daily' && ahead(read(key))) return
   const data = saved(rows, to, draft, pending, rules)
   if (endless) {
     data.seed = seed
     const count = tdCount(rows)
     if (count > record()) write(BEST_STREAK, count)
   }
+  if (long) {
+    data.seed = seed
+    if (finished(rows)) write(BEST99, bestDrive(best99(), rows))
+  }
   write(key, data)
 }
 function edit(points, origin) {
-  return new RouteEditor(points, origin, front.view)
+  return new RouteEditor(points, origin, cameraView(front.view, origin))
 }
 function resetScene() {
   pending = look = null
@@ -175,7 +206,7 @@ function resetScene() {
   trail = []
   alternate = stop = scout = false
   lastTap = null
-  front = frontFor(seed, situationAt(rows, round), rules, endless)
+  front = frontFor(seed, situationAt(rows, round, long), rules, endless)
   dirty = true
   editor = edit()
 }
@@ -186,21 +217,28 @@ function finishFrame() {
   stop = true
   dirty = true
 }
-function load(selected = location.hash === '#endless' ? 'endless' : 'daily', restart = false) {
+function load(selected = urlMode(), restart = false) {
   if (dialog.open) dialog.close()
+  if (
+    phase === 'run' &&
+    animation?.play &&
+    (mode === 'practice' || alternate || read(saveKey())?.inFlight)
+  )
+    finishAnimation()
   reviewing = false
   mode = selected
   endless = mode === 'endless'
+  long = mode === 'long'
   const info = parseRoute(location.hash, today)
   day = mode === 'daily' ? info.day : today
   target = mode === 'daily' ? info.target : null
   let previous = mode === 'daily' ? read(storageKey(day)) : null
-  if (endless && !restart) {
-    const game = read(ENDLESS_SAVE)
+  if ((long || endless) && !restart) {
+    const game = read(saveKey())
     if (typeof game?.seed === 'string' && /^p[0-9]+-[0-9]+$/.test(game.seed)) previous = game
   }
   seed = mode === 'daily' ? day : (previous?.seed ?? newSeed())
-  const data = restore(seed, previous, endless)
+  const data = restore(seed, previous, endless, long)
   rules = data.rules
   rows = data.rows
   phase = data.phase
@@ -219,7 +257,7 @@ function load(selected = location.hash === '#endless' ? 'endless' : 'daily', res
     run = replayRun(front, filmRow)
     finishFrame()
   }
-  if (endless && !previous) persist()
+  if (((long || endless) && !previous) || previous?.inFlight) persist()
   render()
   maybeShowTutorial()
 }
@@ -244,101 +282,126 @@ function levelBar(level) {
     .join('')
 }
 function render() {
+  $('#moveCue').hidden = true
+  gesture = null
   const reading = phase === 'draw' && !!pending
   const level = reading ? run.reads.length : (animation?.level ?? 0)
   dirty = true
   const mobileDate = pretty(day)
   const daily = mode === 'daily'
   $('#day').innerHTML =
-    icon(daily ? 'calendar' : endless ? 'trophy' : 'route', 17) +
+    icon(daily ? 'calendar' : long ? 'aerial' : endless ? 'trophy' : 'route', 17) +
     (daily
       ? (day === today ? 'Daily' : 'Archive') + ' · ' + mobileDate
-      : endless
-        ? 'Endless'
-        : 'Practice')
-  $('#challenge').innerHTML = endless
-    ? 'Best ' + record() + ' TD'
-    : target === null
-      ? ''
-      : icon('trophy', 16) + 'Beat ' + target
+      : long
+        ? '99 yards'
+        : endless
+          ? 'Endless'
+          : 'Practice')
+  $('#challenge').innerHTML = long
+    ? best99().yards
+      ? 'Best ' + recordText(best99())
+      : ''
+    : endless
+      ? 'Best ' + record() + ' TD'
+      : target === null
+        ? ''
+        : icon('trophy', 16) + 'Beat ' + target
   $('#modes').innerHTML =
     (daily && day === today ? '' : action('daily', 'Daily', '', 'link')) +
+    (long ? '' : action('long', '99 yards', '', 'link')) +
     (mode === 'practice' ? '' : action('practice', 'Practice', '', 'link')) +
     (endless ? '' : action('endless', 'Endless', '', 'link'))
   const s = front.situation
   // Keep the previous score on screen until the whistle.
-  const displayed =
-    phase === 'run' && !alternate && run.reason !== 'read' ? rows.slice(0, -1) : rows
+  const displayed = reviewing ? rows.slice(0, round) : rows
   const drives = displayed.filter((r) => r.award !== null)
   const end = phase === 'end'
   const offset = endless ? Math.max(0, Math.max(s.drive, drives.length) - DRIVES) : 0
   const result = phase === 'result' && !alternate ? filmRow : null
   const situation = result?.award === null ? result.after : s
   const down = end
-    ? endless
-      ? sum(rows) + ' PTS'
-      : tdCount(rows) + ' TD'
+    ? long
+      ? filmRow.goal
+        ? 'Touchdown'
+        : filmRow.safety
+          ? 'Safety'
+          : filmRow.fumble
+            ? 'Fumble'
+            : 'Stopped'
+      : endless
+        ? sum(rows) + ' PTS'
+        : tdCount(rows) + ' TD'
     : result?.goal
       ? 'Touchdown'
       : result?.turnover
-        ? result.fumble
-          ? 'Fumble'
-          : 'Turnover'
+        ? result.safety
+          ? 'Safety'
+          : result.fumble
+            ? 'Fumble'
+            : 'Turnover'
         : downText(situation)
-  const spot = end
-    ? rows.reduce((n, r) => n + r.value, 0) + ' YD'
-    : result?.goal
-      ? '+' + result.award + ' PTS'
-      : 'OPP ' + (result?.ball ?? s.ball)
+  const spot = long
+    ? yardLine(result?.ball ?? (end ? filmRow.ball : s.ball))
+    : end
+      ? rows.reduce((n, r) => n + r.value, 0) + ' YD'
+      : result?.goal
+        ? '+' + result.award + ' PTS'
+        : 'OPP ' + (result?.ball ?? s.ball)
   const snapLabel = end
-    ? rows.length + ' snaps'
+    ? rows.length + (rows.length === 1 ? ' snap' : ' snaps')
     : (reviewing ? 'Film' : alternate ? 'Retry' : 'Snap') + ' ' + situation.play
   $('#drive').innerHTML =
-    '<div class="meter">' +
-    (end ? 'Final' : 'Drive ' + s.drive + (endless ? '' : '/' + DRIVES)) +
-    '</div><div class="big">' +
-    (endless ? tdCount(displayed) + '<small>TD</small>' : sum(displayed) + '<small>PTS</small>') +
-    '</div><div class="breakdown">' +
-    Array.from({ length: DRIVES }, (_, i) => {
-      const row = drives[i + offset]
-      const current = s.drive === i + offset + 1 && !end
-      const label = 'Drive ' + (i + offset + 1)
-      if (!row)
-        return (
-          '<div class="box ' +
-          (current ? 'now' : '') +
-          '" aria-label="' +
-          label +
-          (current ? ', current' : '') +
-          '">' +
-          (current ? icon('play', 13) : '–') +
-          '</div>'
-        )
-      const { color } = driveMark(row)
-      const play = row.before.play
-      const tip =
-        label +
-        ' · ' +
-        (row.goal ? 'TD' : row.fumble ? 'Fumble' : 'Turnover') +
-        ' in ' +
-        play +
-        (play === 1 ? ' snap' : ' snaps') +
-        ' · ' +
-        row.award +
-        (row.award === 1 ? ' point' : ' points')
-      return (
-        '<div class="box done" style="color:' +
-        color +
-        '" title="' +
-        tip +
-        '" aria-label="' +
-        tip +
-        '">' +
-        row.award +
-        '</div>'
-      )
-    }).join('') +
-    '</div><div class="situation"><strong class="' +
+    (long
+      ? meter(displayed, best99())
+      : '<div class="meter">' +
+        (end ? 'Final' : 'Drive ' + s.drive + (endless ? '' : '/' + DRIVES)) +
+        '</div><div class="big">' +
+        (endless
+          ? tdCount(displayed) + '<small>TD</small>'
+          : sum(displayed) + '<small>PTS</small>') +
+        '</div><div class="breakdown">' +
+        Array.from({ length: DRIVES }, (_, i) => {
+          const row = drives[i + offset]
+          const current = s.drive === i + offset + 1 && !end
+          const label = 'Drive ' + (i + offset + 1)
+          if (!row)
+            return (
+              '<div class="box ' +
+              (current ? 'now' : '') +
+              '" aria-label="' +
+              label +
+              (current ? ', current' : '') +
+              '">' +
+              (current ? icon('play', 13) : '–') +
+              '</div>'
+            )
+          const { color } = driveMark(row)
+          const play = row.before.play
+          const tip =
+            label +
+            ' · ' +
+            (row.goal ? 'TD' : row.fumble ? 'Fumble' : 'Turnover') +
+            ' in ' +
+            play +
+            (play === 1 ? ' snap' : ' snaps') +
+            ' · ' +
+            row.award +
+            (row.award === 1 ? ' point' : ' points')
+          return (
+            '<div class="box done" style="color:' +
+            color +
+            '" title="' +
+            tip +
+            '" aria-label="' +
+            tip +
+            '">' +
+            row.award +
+            '</div>'
+          )
+        }).join('') +
+        '</div>') +
+    '<div class="situation"><strong class="' +
     (result?.turnover ? 'g0' : situation.down === 4 && !end && !result?.goal ? 'g1' : 'g2') +
     '">' +
     down +
@@ -355,7 +418,7 @@ function render() {
   $('#state').innerHTML =
     '<i></i>' +
     {
-      pre: 'TD worth ' + touchdownPoints(s.play, front.tdPoints),
+      pre: long ? s.ball + ' to goal' : 'TD worth ' + touchdownPoints(s.play, front.tdPoints),
       snap: 'Handoff',
       draw: reading ? signed(run.yards) + ' yd' : alternate ? 'Re-draw' : 'Plan run',
       run: 'Live',
@@ -364,27 +427,31 @@ function render() {
       end: 'Final',
     }[phase]
   pitch.style.cursor = ''
-  pitch.className = phase === 'draw' ? 'draw' : ''
-  pitch.tabIndex = phase === 'draw' ? 0 : -1
+  pitch.className = phase === 'draw' ? 'draw' : canMove() ? 'live' : ''
+  pitch.tabIndex = phase === 'draw' || canMove() ? 0 : -1
   pitch.setAttribute(
     'aria-label',
     phase === 'draw'
       ? 'Draw a route from number 26. Tap to add a cut or drag a path. Arrow keys move the cursor, Enter sets a cut.'
-      : 'Football field, blue offense against ' + front.name + ' in red.',
+      : canMove()
+        ? 'Swipe on the field or press an arrow key to make one move.'
+        : 'Football field, blue offense against ' + front.name + ' in red.',
   )
   let title, desc, buttons, note, kicker
   const dButton = () =>
     '<button data-act="scout" aria-pressed="' + scout + '">' + icon('eye', 18) + 'Read D</button>'
   switch (phase) {
     case 'pre':
-      title = front.call
+      title = long && s.play === 1 ? 'Go all 99' : front.call
       kicker =
-        pressure(Math.min(5, s.drive)) +
+        pressure(long ? longLevel(s) : Math.min(5, s.drive)) +
         '<span class="pace">' +
-        drivePace(s.drive).toFixed(1) +
+        pace().toFixed(1) +
         '×</span>'
       desc =
-        front.tip +
+        (long && s.play === 1
+          ? '<b>Start at your own 1.</b> Four downs to reach the gold line. Keep moving the chains to score.'
+          : front.tip) +
         (front.lean ? ' <b>They’re leaning ' + front.lean + ' after your last runs.</b>' : '')
       buttons =
         primary('snap', 'Snap ball', 'play') +
@@ -396,22 +463,24 @@ function render() {
         'book',
         scout
           ? 'Red labels mark the line. DE sets the edge. DT and NT defend the middle. Watch where they push at the handoff.'
-          : endless && s.play === 1
-            ? 'Keep scoring to extend your streak. A turnover ends the game.'
-            : round === 1
-              ? 'You’re #26 in blue. Reach the gold line in four downs. Orange arrows mark the threats.'
-              : s.play === 1
-                ? 'Fresh drive from the 20. Blocks break sooner and defenders close faster. Watch the orange arrows.'
-                : (s.down === 4
-                    ? s.target
-                      ? 'Fourth down. Reach the gold line.'
-                      : 'Fourth down. Score now.'
-                    : 'Last run ' + rows.at(-1).stat + '.') +
-                  ' #' +
-                  front.shade.num +
-                  ' (orange ring) is shading ' +
-                  front.shade.lane +
-                  '.',
+          : long && s.play === 1
+            ? 'Get out of your end zone to avoid a safety. ' + front.call + ' · ' + front.tip
+            : endless && s.play === 1
+              ? 'Keep scoring to extend your streak. A turnover ends the game.'
+              : round === 1
+                ? 'You’re #26 in blue. Reach the gold line in four downs. Orange arrows mark the threats.'
+                : s.play === 1
+                  ? 'Fresh drive from the 20. Blocks break sooner and defenders close faster. Watch the orange arrows.'
+                  : (s.down === 4
+                      ? s.target
+                        ? 'Fourth down. Reach the gold line.'
+                        : 'Fourth down. Score now.'
+                      : 'Last run ' + rows.at(-1).stat + '.') +
+                    ' #' +
+                    front.shade.num +
+                    ' (orange ring) is shading ' +
+                    front.shade.lane +
+                    '.',
       )
       break
     case 'draw':
@@ -460,7 +529,7 @@ function render() {
     case 'run':
     case 'replay':
       title = phase === 'snap' ? 'Read the blocks' : phase === 'run' ? 'On the move' : 'Slow motion'
-      kicker = phase === 'replay' ? '0.6× speed' : drivePace(s.drive).toFixed(1) + '× speed'
+      kicker = phase === 'replay' ? '0.6× speed' : pace().toFixed(1) + '× speed'
       desc =
         phase === 'snap'
           ? 'Watch the line shift. You’ll draw when #26 gets the ball.'
@@ -478,40 +547,65 @@ function render() {
         phase === 'snap' ? 'Draw now' : phase === 'replay' ? 'End replay' : 'Fast forward',
         'next',
       )
+      if (canMove()) {
+        title = 'One live move'
+        desc = '<b>Swipe on the field</b> or tap a move. Let it play to stay on your route.'
+        buttons =
+          '<div class="moves">' +
+          Object.entries(labels)
+            .map(([key, label]) => action('move-' + key, label, '', 'move ' + key))
+            .join('') +
+          '</div>' +
+          action('skip', 'Fast forward', 'next', 'link')
+      }
       note = ''
       break
     case 'result': {
       const r = filmRow
       const official = rows[round - 1]
-      title = r.turnover && !r.fumble ? 'Turnover' : r.title
+      title = r.safety ? 'Safety' : r.turnover && !r.fumble ? 'Turnover' : r.title
       kicker =
         r.award === null
           ? '<span class="g' + r.grade + '">' + r.stat + '</span>'
           : '<span style="color:' + driveMark(r).color + '">' + r.stat + '</span>'
-      const nextCall = r.goal
-        ? 'Touchdown in ' + s.play + (s.play === 1 ? ' snap.' : ' snaps.')
-        : r.fumble
-          ? r.detail
+      const nextCall = long
+        ? r.goal
+          ? 'All 99 yards in ' + s.play + (s.play === 1 ? ' snap!' : ' snaps!')
           : r.turnover
-            ? 'Stopped on fourth down at the ' + r.ball + '.'
-            : downText(r.after) + ' at the ' + r.ball + '.'
+            ? result99(r) + '.'
+            : downText(r.after) + ' · ' + yardLine(r.ball) + '.'
+        : r.goal
+          ? 'Touchdown in ' + s.play + (s.play === 1 ? ' snap.' : ' snaps.')
+          : r.fumble
+            ? r.detail
+            : r.turnover
+              ? 'Stopped on fourth down at the ' + r.ball + '.'
+              : downText(r.after) + ' at the ' + r.ball + '.'
       desc = alternate
         ? '<b>' + official.stat + ' counted · ' + r.stat + ' on retry.</b> ' + r.detail
         : '<b>' +
           nextCall +
           '</b> ' +
-          (r.award === null
-            ? r.detail
-            : 'Drive ' + s.drive + ' earns ' + r.award + (r.award === 1 ? ' point.' : ' points.'))
+          (long && r.award !== null
+            ? r.safety
+              ? r.detail
+              : r.goal
+                ? 'You went the length of the field.'
+                : 'Drive over at ' + yardLine(r.ball) + '. ' + r.award + ' of 99 yards.'
+            : r.award === null
+              ? r.detail
+              : 'Drive ' + s.drive + ' earns ' + r.award + (r.award === 1 ? ' point.' : ' points.'))
       buttons =
         primary(
           'next',
           reviewing
             ? 'Back to score'
             : finished(rows)
-              ? endless
-                ? 'See streak'
-                : 'Final score'
+              ? long
+                ? 'Drive summary'
+                : endless
+                  ? 'See streak'
+                  : 'Final score'
               : official.award !== null
                 ? 'Start drive ' + official.after.drive
                 : 'Next · ' + downText(official.after),
@@ -526,21 +620,54 @@ function render() {
         'book',
         alternate
           ? 'Only the first run counts. The gold trail shows your scored run.'
-          : r.goal
-            ? s.play === 1
-              ? 'One snap earns all 50 points. Five one-snap touchdowns make a perfect 250.'
-              : 'Scoring one snap earlier would have earned ' +
-                (touchdownPoints(s.play - 1, front.tdPoints) - r.award) +
-                ' more points.'
-            : r.fumble
-              ? 'Cut away from double hits. You keep one point per net yard on the drive.'
+          : long
+            ? r.goal
+              ? 'Try to finish in fewer snaps.'
               : r.turnover
-                ? 'You keep one point per net yard gained, with a minimum of zero.'
-                : 'Try a different cut against this defense. Only your original run moves the ball.',
+                ? 'Run it back for a fresh defense.'
+                : r.first
+                  ? 'Fresh set of downs. The defense gets faster as you move upfield.'
+                  : 'Only your first attempt counts. Use a retry to test a different gap.'
+            : r.goal
+              ? s.play === 1
+                ? 'One snap earns all 50 points. Five one-snap touchdowns make a perfect 250.'
+                : 'Scoring one snap earlier would have earned ' +
+                  (touchdownPoints(s.play - 1, front.tdPoints) - r.award) +
+                  ' more points.'
+              : r.fumble
+                ? 'Cut away from double hits. You keep one point per net yard on the drive.'
+                : r.turnover
+                  ? 'You keep one point per net yard gained, with a minimum of zero.'
+                  : 'Try a different cut against this defense. Only your original run moves the ball.',
       )
       break
     }
     case 'end': {
+      if (long) {
+        const success = rows.at(-1).goal
+        title = success ? 'All 99 yards!' : longYards(rows) + ' of 99 yards'
+        kicker = result99(rows.at(-1))
+        desc = report99(rows)
+        buttons =
+          primary('restart99', 'Run it back', 'replay') +
+          '<div class="end-actions">' +
+          action('share', 'Share score', 'share', 'highlight') +
+          action('best', 'Highlight', 'camera', 'highlight') +
+          '</div>' +
+          '<div class="tools">' +
+          action('copy', 'Copy', 'copy') +
+          action('card', 'Save card', 'save') +
+          tool('review', 'Review drive', 'replay') +
+          '</div>'
+        note = hint(
+          'trophy',
+          'Personal best · ' +
+            recordText(best99()) +
+            '. ' +
+            (success ? 'Try to finish in fewer snaps.' : 'Each new attempt draws a fresh defense.'),
+        )
+        break
+      }
       const [headline, detail] = recap(rows)
       title = endless ? endlessTitle(tdCount(rows)) : headline
       kicker = endless
@@ -673,7 +800,7 @@ function snapBall() {
   animation = {
     elapsed: 0,
     duration: reduced.matches ? 0.25 : 0.76,
-    speed: drivePace(front.situation.drive),
+    speed: pace(),
   }
   sound('snap')
   render()
@@ -686,8 +813,63 @@ function pauseForRead(draft = []) {
   look = readDefense(front, run)
   editor = edit(draft, run.spot)
 }
+let gesture = null
+function canMove() {
+  return phase === 'run' && front.modern && !stop && !!animation?.play && !animation.play.move
+}
+function prepare(a) {
+  const play = a.play
+  run = simulate(front, play.points, {
+    interactive: !a.full,
+    adjustments: play.adjustments,
+    move: play.move,
+  })
+  filmRow = run.reason === 'read' ? null : scorePlay(front, run, play.points)
+  a.cue = front.modern ? reaction(run, a.elapsed, a.speed) : null
+  // Store the current trajectory immediately. Reloading resolves the committed
+  // route even if the player closes the page before the animation finishes.
+  if (!alternate && mode !== 'practice') {
+    const data = filmRow
+      ? saved([...rows, filmRow], 'result', [], null, rules)
+      : saved(rows, 'draw', [], play, rules)
+    if (long || endless) data.seed = seed
+    data.inFlight = true
+    data.complete = false
+    write(saveKey(), data)
+  }
+}
+function duration() {
+  return (
+    run.time +
+    (run.reason === 'read' ? 0 : run.goal || run.reason === 'fumble' ? 0.8 : CONTACT_HOLD)
+  )
+}
+function move(dir) {
+  if (!canMove() || dialog.open || !Object.hasOwn(labels, dir)) return
+  const a = animation
+  a.play.move = { step: Math.round(frame.t * FPS), dir }
+  prepare(a)
+  a.duration = duration()
+  sound('tick')
+  pitch.className = ''
+  render()
+  $('#call h2').textContent = labels[dir]
+  $('#instructions').textContent = 'Move used. Follow the rest of your route.'
+  lastTime = performance.now()
+}
+function cue(a) {
+  if (!a.cue || a.elapsed < a.cue.from) return
+  const el = $('#moveCue')
+  if (el.hidden) {
+    el.hidden = false
+    el.firstElementChild.textContent = 'Swipe to move'
+  }
+  el.lastElementChild.style.transform =
+    'scaleX(' + Math.max(0, (run.time - a.elapsed) / (run.time - a.cue.from)) + ')'
+}
 function startPlay(replay = false, watch = false, full = false) {
   lastTap = null
+  const a = { speed: replay || watch ? 0.6 : pace(), watch, full }
   let from = 0,
     level = 0
   if (watch) {
@@ -695,8 +877,12 @@ function startPlay(replay = false, watch = false, full = false) {
     level = run.reads.length - 1
   } else if (!replay) {
     if ((!pending && !editor.points.length) || editor.drag) return
-    const previous = mode === 'practice' ? null : read(endless ? ENDLESS_SAVE : storageKey(day))
-    if (previous && !alternate && ((endless && previous.seed !== seed) || ahead(previous))) {
+    const previous = mode === 'practice' ? null : read(saveKey())
+    if (
+      previous &&
+      !alternate &&
+      (((endless || long) && previous.seed !== seed) || ahead(previous))
+    ) {
       load()
       toast('Updated from another tab. Showing the latest decision.')
       return
@@ -705,45 +891,29 @@ function startPlay(replay = false, watch = false, full = false) {
       from = run.frames.length - 1
       level = run.reads.length
     }
-    const play = pending
-      ? {
-          points: pending.points,
-          adjustments: [...pending.adjustments, editor.points.length ? editor.points : null],
-        }
-      : { points: editor.points, adjustments: [] }
-    run = simulate(front, play.points, { interactive: !full, adjustments: play.adjustments })
-    if (run.reason === 'read') {
-      pending = play
-      persist('draw', [])
-    } else {
-      pending = null
-      filmRow = scorePlay(front, run, play.points)
-      if (!alternate) {
-        rows.push(filmRow)
-        persist('result')
-      }
-    }
+    a.play = playPlan(pending, editor.points)
+    a.elapsed = from / FPS
+    prepare(a)
   }
   phase = replay || watch ? 'replay' : 'run'
   scout = stop = false
   trail = run.frames.slice(0, from + 1).map((f) => f.runner)
   frame = run.frames[from]
-  const paused = run.reason === 'read'
-  animation = {
-    elapsed: from / FPS,
-    duration: run.time + (paused ? 0 : run.goal || run.reason === 'fumble' ? 0.8 : CONTACT_HOLD),
-    speed: replay || watch ? 0.6 : drivePace(front.situation.drive),
-    level,
-    watch,
-    full,
-  }
+  animation = { ...a, elapsed: from / FPS, duration: duration(), level }
+  lastTime = performance.now()
   sound(from ? 'tap' : 'snap')
   render()
 }
 function finishAnimation() {
   if (!animation) return
   const watch = animation.watch
+  const play = animation.play
   animation = null
+  if (play) {
+    pending = filmRow ? null : play
+    if (filmRow && !alternate) rows.push(filmRow)
+    persist(filmRow ? 'result' : 'draw', [])
+  }
   if (phase === 'snap') {
     snap = 1
     phase = 'draw'
@@ -769,7 +939,7 @@ function finishAnimation() {
 }
 function step(dt) {
   const a = animation
-  a.elapsed += dt * (stop && phase !== 'replay' ? 1 : a.speed)
+  a.elapsed = stop && phase !== 'replay' ? a.elapsed + dt : advanceTime(a, dt)
   if (a.elapsed >= a.duration) {
     finishAnimation()
     return
@@ -780,12 +950,14 @@ function step(dt) {
   }
   if (a.elapsed >= run.time) {
     if (!stop) {
+      $('#moveCue').hidden = true
       finishFrame()
       $('#state').textContent = run.goal || filmRow.fumble ? filmRow.title : filmRow.stat
       sound(filmRow.fumble ? 'bounce' : run.goal ? 'good' : 'hit')
     }
     return
   }
+  if (canMove()) cue(a)
   const idx = Math.floor(a.elapsed * FPS)
   if ((phase === 'replay' || a.full) && !a.watch) {
     const level = run.reads.filter((tick) => tick <= idx).length
@@ -865,6 +1037,12 @@ function at(ev) {
   return [((ev.clientX - b.left) * 480) / b.width, ((ev.clientY - b.top) * 448) / b.height]
 }
 pitch.addEventListener('pointerdown', (e) => {
+  if (canMove() && !gesture && e.button === 0) {
+    e.preventDefault()
+    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    pitch.setPointerCapture(e.pointerId)
+    return
+  }
   if (phase !== 'draw' || pointer !== null || e.button !== 0) return
   e.preventDefault()
   pitch.style.cursor = ''
@@ -874,14 +1052,20 @@ pitch.addEventListener('pointerdown', (e) => {
   const p = at(e)
   editor.down(...p)
   editor.move(...p)
-  if (e.pointerType !== 'mouse') finger = { ...front.view.world(...p), left: p[0] > 240 }
+  if (e.pointerType !== 'mouse') finger = { ...editor.view.world(...p), left: p[0] > 240 }
   pitch.classList.add('moving')
   updateEditor()
 })
+function swipe(e) {
+  if (gesture?.id !== e.pointerId) return
+  const dir = direction(e.clientX - gesture.x, e.clientY - gesture.y)
+  if (dir) move(dir)
+}
 pitch.addEventListener('pointermove', (e) => {
+  if (phase === 'run') return swipe(e)
   if (phase !== 'draw') return
   if (pointer === null && e.pointerType === 'mouse') {
-    const p = front.view.world(...at(e))
+    const p = editor.view.world(...at(e))
     pitch.style.cursor = editor.points.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1.32)
       ? 'grab'
       : ''
@@ -892,10 +1076,15 @@ pitch.addEventListener('pointermove', (e) => {
   for (const ev of events) editor.move(...at(ev))
   const p = at(e)
   editor.move(...p)
-  if (finger) Object.assign(finger, front.view.world(...p))
+  if (finger) Object.assign(finger, editor.view.world(...p))
   updateEditor()
 })
 function release(e, cancel = false) {
+  if (gesture?.id === e.pointerId) {
+    if (!cancel) swipe(e)
+    gesture = null
+    return
+  }
   if (e.pointerId !== pointer) return
   pointer = finger = null
   pitch.classList.remove('moving')
@@ -918,7 +1107,13 @@ pitch.addEventListener('pointerup', (e) => release(e))
 for (const event of ['lostpointercapture', 'pointercancel'])
   pitch.addEventListener(event, (e) => release(e, true))
 pitch.addEventListener('contextmenu', (e) => {
-  if (phase === 'draw') e.preventDefault()
+  if (phase === 'draw' || canMove()) e.preventDefault()
+})
+document.addEventListener('keydown', (e) => {
+  if (canMove() && !dialog.open && !e.repeat && e.key.startsWith('Arrow')) {
+    e.preventDefault()
+    move(e.key.slice(5).toLowerCase())
+  }
 })
 pitch.addEventListener('keydown', (e) => {
   if (phase === 'draw' && pointer === null && editor.key(e.key, e.shiftKey)) {
@@ -956,6 +1151,7 @@ function stats() {
     row('Daily games', games.length) +
       row('Day streak', streak(new Set(games.map((g) => g[0])), today)) +
       row('Best Endless streak', endlessTitle(record())) +
+      row('99-yard best', best99().yards ? recordText(best99()) : '—') +
       row('Best total', games.length ? Math.max(...completed) + ' pts' : '—') +
       row('Average total', games.length ? average + ' pts' : '—') +
       '<p>Completed daily games on this device. Practice runs and second attempts don’t count.</p>' +
@@ -977,6 +1173,9 @@ function maybeShowTutorial() {
       demo +
         '<p><b>Swipe from #26</b> through a gap, or tap where you want to go. Tap <b>Run it</b> to start.</p>' +
         '<p>When the play pauses, swipe again to cut or tap <b>Keep route</b>.</p>' +
+        (front.modern
+          ? '<p><b>One optional move.</b> While running, swipe left or right to juke, up to lower your shoulder or down to hesitate.</p>'
+          : '') +
         primary('continue', 'Continue', 'next'),
       false,
     )
@@ -994,6 +1193,8 @@ function colorLegend() {
   )
 }
 function scoringGuide() {
+  if (long)
+    return '<p><b>99-yard scoring.</b> Your score is net yards gained in one possession. A safety, fumble or failed fourth down ends the drive. Go all 99 and your best becomes your fewest snaps to score. A head-on double hit has a 1 in 20 chance of a fumble.</p>'
   const cells = front.tdPoints
     .map(
       (value, i) => '<td style="color:' + driveKey[Math.min(i, 3)].color + '">' + value + '</td>',
@@ -1020,9 +1221,11 @@ function scoringGuide() {
 function help() {
   show(
     'How to play',
-    '<p><b>Start at the 20.</b> You have four downs to reach the gold line at the 10. Get there and you have four fresh downs to score from wherever you were tackled. A touchdown or turnover ends the drive.</p>' +
-      '<p><b>Pick a mode.</b> Daily gives everyone the same five opening looks. Practice shuffles the playbook every game. In Endless, each touchdown extends your streak and the first turnover ends it.</p>' +
-      '<p><b>Pace.</b> Play speeds up from 1× to 1.4× over five drives and reaches 1.6× in Endless. Take as long as you like at every pause.</p>' +
+    (long
+      ? '<p><b>Start at your own 1.</b> Each time you reach the gold line you get four new downs. Make it to the other end zone in one possession.</p>'
+      : '<p><b>Start at the 20.</b> You have four downs to reach the gold line at the 10. Get there and you have four fresh downs to score from wherever you were tackled. A touchdown or turnover ends the drive.</p>') +
+      '<p><b>Pick a mode.</b> In 99 yards, drive the length of the field before losing possession. Daily gives everyone the same five opening looks. Practice shuffles the playbook every game. In Endless, each touchdown extends your streak and the first turnover ends it.</p>' +
+      '<p><b>Pace.</b> In 99 yards, defenses speed up as you move downfield. Daily play speeds up from 1× to 1.4× over five drives and reaches 1.6× in Endless. Take as long as you like at every pause.</p>' +
       '<p><b>Read the pressure.</b> Orange arrows mark the key defenders. After each run, the safety with an orange ring shifts toward your last gap. Later drives have quicker pursuit and shorter blocks. On a short field you may only need one or two reads.</p>' +
       '<p><b>1. The line.</b> Snap the ball. At the handoff, tap a gap or drag from #26 to draw a full route. Tap again for each bend. The dashed line finishes your run.</p>' +
       '<p><b>2. Linebackers.</b> Clear the line and the play pauses. Orange arrows show recent movement. Keep the white route or draw a new one from your current spot.</p>' +
@@ -1030,7 +1233,7 @@ function help() {
       '<p><b>3. Secondary.</b> Reach open field for one last read. Watch the safeties. Keep your path or cut toward space. Your speed and the defense carry over at both pauses.</p>' +
       '<p><b>Run full route</b> skips both pauses. Double-tap #26 during a pause to keep going. Tap the camera after a play to save or share the run.</p>' +
       (rules >= 3
-        ? '<p><b>Beat the tackle.</b> Keep your speed to run through an arm tackle. A sharp cut just as a defender commits can leave him diving at empty space. Keep using the same side and defenders will shift toward it.</p>'
+        ? '<p><b>One live move per carry.</b> While #26 is running, swipe left or right to juke, up to lower your shoulder or down to hesitate. You can also tap a move or use the arrow keys. Time slows before contact. Skip the move to follow your plan.</p><p><b>Beat the tackle.</b> Keep your speed to run through an arm tackle. A sharp cut just as a defender commits can leave him diving at empty space. Keep using the same side and defenders will shift toward it.</p>'
         : '') +
       '<p><b>Editing.</b> Drag a white point to adjust it. Pull the lime line to insert a cut. Reset brings back your plan. Sharp cuts cost speed.</p>' +
       scoringGuide() +
@@ -1044,21 +1247,23 @@ function review() {
     rows
       .map((r, i) => {
         const s = r.before
-        const summary = r.goal
-          ? 'TD'
-          : r.fumble
-            ? 'Fumble'
-            : r.turnover
-              ? 'Stopped'
-              : r.first
-                ? 'First down'
-                : ''
+        const summary = r.safety
+          ? 'Safety'
+          : r.goal
+            ? 'TD'
+            : r.fumble
+              ? 'Fumble'
+              : r.turnover
+                ? 'Stopped'
+                : r.first
+                  ? 'First down'
+                  : ''
         return (
           (s.play === 1 ? '<h3>Drive ' + s.drive + '</h3>' : '') +
           '<div class="row"><span>' +
           downText(s) +
-          ' · OPP ' +
-          s.ball +
+          ' · ' +
+          yardLine(s.ball) +
           '<br><small>' +
           frontFor(seed, s, rules, endless).call +
           (summary ? ' · ' + summary : '') +
@@ -1083,7 +1288,8 @@ function highlight(row) {
       day,
       endless,
       practice: mode === 'practice',
-      score: endless ? tdCount(rows) : sum(rows),
+      long,
+      score: long ? longYards(rows) : endless ? tdCount(rows) : sum(rows),
       url: gameLink(),
     },
     dialog,
@@ -1107,11 +1313,13 @@ async function copyFilmLink() {
   }
 }
 function gameLink() {
+  if (long) return base + '#99'
   if (endless) return base + '#endless'
   if (mode === 'practice') return base
   return base + '#drive/' + day + (finished(rows) ? '/' + sum(rows) : '')
 }
 function challengeText() {
+  if (long) return share99(rows, gameLink())
   return shareMessage(day, rows, gameLink(), mode === 'practice', endless)
 }
 async function share(native) {
@@ -1136,6 +1344,8 @@ async function card() {
     rows,
     mode === 'practice',
     endless,
+    long,
+    best99().yards,
   )
   try {
     await download(canvas, 'wrong-hole-' + (mode === 'daily' ? day : mode))
@@ -1162,6 +1372,7 @@ function returnToScore() {
 }
 function handle(key) {
   unlock()
+  if (key.startsWith('move-')) return move(key.slice(5))
   if (key === 'sound') {
     audio = !audio
     updateSound()
@@ -1187,15 +1398,22 @@ function handle(key) {
     dialog.close()
     return
   }
-  if (['practice', 'daily', 'endless', 'again'].includes(key)) {
-    const selected = key === 'again' ? 'endless' : key
+  if (['practice', 'daily', 'endless', 'again', 'long', 'restart99'].includes(key)) {
+    const selected = key === 'restart99' ? 'long' : key === 'again' ? 'endless' : key
     if (selected === 'daily' && parseRoute(dailyHash, today).day !== today) dailyHash = ''
     history.replaceState(
       {},
       '',
-      base + (selected === 'endless' ? '#endless' : selected === 'daily' ? dailyHash : ''),
+      base +
+        (selected === 'long'
+          ? '#99'
+          : selected === 'endless'
+            ? '#endless'
+            : selected === 'daily'
+              ? dailyHash
+              : ''),
     )
-    load(selected, key === 'again')
+    load(selected, key === 'again' || key === 'restart99')
     return
   }
   if (key === 'copy-film') return copyFilmLink()
@@ -1281,21 +1499,16 @@ dialog.addEventListener('cancel', (e) => {
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog && !dialog.querySelector('[data-act="continue"]')) dialog.close()
 })
-let dailyHash = location.hash === '#endless' ? '' : location.hash
+let dailyHash = urlMode() === 'daily' ? location.hash : ''
 window.addEventListener('hashchange', () => {
-  if (location.hash !== '#endless') dailyHash = location.hash
+  if (urlMode() === 'daily') dailyHash = location.hash
   load()
 })
 window.addEventListener('storage', (e) => {
-  if (
-    mode === 'practice' ||
-    alternate ||
-    reviewing ||
-    e.key !== (endless ? ENDLESS_SAVE : storageKey(day))
-  )
-    return
+  if (mode === 'practice' || alternate || reviewing || e.key !== saveKey()) return
   const previous = read(e.key)
-  if ((endless && previous?.seed !== seed) || ahead(previous)) {
+  if (previous?.inFlight) return
+  if (((endless || long) && previous?.seed !== seed) || ahead(previous)) {
     load()
     toast('Updated from another tab')
   }

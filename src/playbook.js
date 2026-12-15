@@ -23,7 +23,14 @@ function opener(seed, drive) {
   return group[slot]
 }
 
-export function callFor(seed, { drive, play }) {
+export function callFor(seed, { drive, play, long }) {
+  // A 99-yard possession can take up to 40 snaps. Use each front once per
+  // five plays and rotate assignments before repeating any of the 20 calls.
+  if (long) {
+    const scheme = opener(seed, play)
+    const initial = Math.floor(randomFor('long-playbook', seed, scheme)(1) * 4)
+    return { scheme, variant: (initial + Math.floor((play - 1) / 5)) % 4 }
+  }
   // Reserve the next opener even when the offense turns the ball over early.
   // On longer drives a familiar formation returns with a different assignment.
   const first = opener(seed, drive)

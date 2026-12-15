@@ -1,4 +1,4 @@
-import { START, standardField, simplify, distance, segmentDistance } from './field.js?v=4'
+import { START, standardField, simplify, distance, segmentDistance } from './field.js?v=9'
 
 const LIMIT = 24
 export function validRoute(points, view = standardField) {
